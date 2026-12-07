@@ -44,7 +44,7 @@ Copy your existing `config.yml` to `config/config.yml`, preserve the album IDs, 
 
 ### Use a published image
 
-To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.7.1` in `.env`, then pull and start it.
+To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.7.2` in `.env`, then pull and start it.
 
 ```sh
 docker compose up -d --no-build --pull always
@@ -60,7 +60,7 @@ Set **Immich web URL** in Configuration to the address you use in a browser. Onc
 
 The dashboard shows the active stage and elapsed time. A single-album run reports progress inside its card, and a batch shows the current album above the list. **Stop sync** cancels the active run and keeps completed work. Open **Logs** to review finished and stopped runs, counts, and errors.
 
-If Apple returns HTTP 429 or 509, album reads pause before a single retry. If the limit persists or interrupts a download, wait before starting another sync. The next run reuses completed work.
+Classic albums request media links in paced batches of up to 100. If Apple returns HTTP 429 or 509, album reads pause before a single retry. If the limit persists or interrupts a download, wait before starting another sync. The next run reuses completed work.
 
 ```yaml
 albums:

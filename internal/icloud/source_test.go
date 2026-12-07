@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -31,8 +32,27 @@ const record = `{"recordName":"asset","recordType":"CPLAsset","fields":{"masterR
 
 // TestClassicInventory checks partition moves, URL batching, and media roles.
 func TestClassicInventory(t *testing.T) {
-	batches := 0
-	photos := make([]classicEntry, 26)
+	for _, tt := range []struct {
+		name string
+		want []int
+	}{
+		{"normal", []int{100, 1}},
+		{"rejected", []int{100, 25, 25, 25, 25, 1}},
+		{"incomplete", []int{100, 25, 25, 25, 25, 1}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				checkClassicInventory(t, tt.name, tt.want)
+			})
+		})
+	}
+}
+
+// checkClassicInventory verifies the initial and fallback batch sizes with mixed media.
+func checkClassicInventory(t *testing.T, mode string, want []int) {
+	t.Helper()
+	var batches []int
+	photos := make([]classicEntry, 101)
 	urls := make(map[string]map[string]string)
 	for i := range photos {
 		id := fmt.Sprintf("photo-%d", i)
@@ -53,13 +73,18 @@ func TestClassicInventory(t *testing.T) {
 			data, _ := json.Marshal(map[string]any{"photos": photos, "photoCount": len(photos)})
 			return answer(200, string(data))
 		}
-		batches++
 		var req struct{ PhotoGuids []string }
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Fatal(err)
 		}
+		batches = append(batches, len(req.PhotoGuids))
 		if len(req.PhotoGuids) > 25 {
-			t.Fatalf("oversized batch: %d", len(req.PhotoGuids))
+			switch mode {
+			case "rejected":
+				return answer(400, `{}`)
+			case "incomplete":
+				return answer(200, `{"items": {}}`)
+			}
 		}
 		data, _ := json.Marshal(map[string]any{"items": urls})
 		return answer(200, string(data))
@@ -68,8 +93,8 @@ func TestClassicInventory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s) != 26 || batches != 2 || s[0].Motion == nil || !s[1].Video || s[1].Media.Fingerprint != "photo-1" || !s[2].Live || s[2].Motion != nil {
-		t.Fatalf("unexpected inventory roles or batching: count=%d, batches=%d", len(s), batches)
+	if len(s) != 101 || !slices.Equal(batches, want) || s[0].Motion == nil || !s[1].Video || s[1].Media.Fingerprint != "photo-1" || !s[2].Live || s[2].Motion != nil {
+		t.Fatalf("unexpected inventory roles or batching: count=%d, batches=%v", len(s), batches)
 	}
 }
 
@@ -87,7 +112,7 @@ func TestClassicThrottling(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				photos := make([]classicEntry, 26)
+				photos := make([]classicEntry, 101)
 				urls := make(map[string]map[string]string)
 				for i := range photos {
 					id := fmt.Sprintf("photo-%d", i)
@@ -117,10 +142,11 @@ func TestClassicThrottling(t *testing.T) {
 					return answer(200, string(links))
 				})}}
 				items, err := client.Read(t.Context(), classicLink)
-				if tt.persistent && (err == nil || !strings.Contains(err.Error(), fmt.Sprintf("HTTP %d", tt.status)) || items != nil) {
+				if tt.persistent && (err == nil || !strings.Contains(err.Error(), fmt.Sprintf("HTTP %d", tt.status)) ||
+					!strings.Contains(err.Error(), "after 100 of 101 items") || items != nil) {
 					t.Fatalf("throttled inventory = %v, error = %v", items, err)
 				}
-				if !tt.persistent && (err != nil || len(items) != 26) {
+				if !tt.persistent && (err != nil || len(items) != 101) {
 					t.Fatalf("retried inventory = %d items, error = %v", len(items), err)
 				}
 				if len(batches) < 2 || batches[1].Sub(batches[0]) < 500*time.Millisecond {
