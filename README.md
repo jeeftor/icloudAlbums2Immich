@@ -6,10 +6,10 @@ Automatically copy public iCloud Shared Albums into Immich. Import photos and st
 
 You need Docker with the Compose plugin, a running Immich instance, and an authenticated HTTPS reverse proxy on a Docker network. Use a public iCloud Shared Album link that opens in a private browser window without an Apple sign-in.
 
-1. Clone the feature branch and copy the examples.
+1. Clone the repository and copy the examples.
 
    ```sh
-   git clone --branch feature/initial-sync https://github.com/jeeftor/icloudAlbums2Immich.git
+   git clone https://github.com/jeeftor/icloudAlbums2Immich.git
    cd icloudAlbums2Immich
    cp compose.example.yml compose.yml
    cp config.example.yml config.yml
