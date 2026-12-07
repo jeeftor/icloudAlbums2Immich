@@ -110,6 +110,7 @@ func (c Client) sharedStreams(ctx context.Context, token string) (Snapshot, erro
 	if len(result) > 0 {
 		c.progress("Resolving iCloud media links", 0, len(result))
 	}
+	var nextBatch time.Time
 	for start := 0; start < len(result); start += 25 {
 		batch := result[start:min(start+25, len(result))]
 		ids := make([]string, 0, len(batch))
@@ -122,9 +123,13 @@ func (c Client) sharedStreams(ctx context.Context, token string) (Snapshot, erro
 				Path string `json:"url_path"`
 			} `json:"items"`
 		}
+		if err := waitForApple(ctx, time.Until(nextBatch)); err != nil {
+			return nil, err
+		}
 		if err := c.classicPost(ctx, &host, token, "webasseturls", map[string]any{"photoGuids": ids}, &response); err != nil {
 			return nil, err
 		}
+		nextBatch = time.Now().Add(500 * time.Millisecond)
 		for i := range batch {
 			for _, resource := range []*Resource{&batch[i].Media, batch[i].Motion} {
 				if resource == nil {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -69,6 +70,71 @@ func TestClassicInventory(t *testing.T) {
 	}
 	if len(s) != 26 || batches != 2 || s[0].Motion == nil || !s[1].Video || s[1].Media.Fingerprint != "photo-1" || !s[2].Live || s[2].Motion != nil {
 		t.Fatalf("unexpected inventory roles or batching: count=%d, batches=%d", len(s), batches)
+	}
+}
+
+// TestClassicThrottling exercises a throttled second batch with a synthetic clock.
+func TestClassicThrottling(t *testing.T) {
+	for _, tt := range []struct {
+		name, retryAfter string
+		status           int
+		persistent       bool
+		wait             time.Duration
+	}{
+		{"retry-after", "3", 509, false, 3 * time.Second},
+		{"fallback persists", "", 509, true, 30 * time.Second},
+		{"long retry-after", "180", http.StatusTooManyRequests, true, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				photos := make([]classicEntry, 26)
+				urls := make(map[string]map[string]string)
+				for i := range photos {
+					id := fmt.Sprintf("photo-%d", i)
+					photos[i] = classicEntry{ID: id, Derivatives: map[string]rendition{"2048": {Checksum: id}}}
+					urls[id] = map[string]string{"url_location": "cvws.icloud-content.com", "url_path": "/" + id}
+				}
+				inventory, _ := json.Marshal(map[string]any{"photos": photos})
+				links, _ := json.Marshal(map[string]any{"items": urls})
+				var batches []time.Time
+				var secondBody string
+				client := Client{HTTP: &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+					if strings.HasSuffix(r.URL.Path, "/webstream") {
+						return answer(200, string(inventory))
+					}
+					batches = append(batches, time.Now())
+					body, _ := io.ReadAll(r.Body)
+					if len(batches) == 2 {
+						secondBody = string(body)
+					} else if len(batches) == 3 && string(body) != secondBody {
+						t.Fatal("retry changed the second batch")
+					}
+					if len(batches) == 2 || (len(batches) == 3 && tt.persistent) {
+						resp, _ := answer(tt.status, "")
+						resp.Header = http.Header{"Retry-After": {tt.retryAfter}}
+						return resp, nil
+					}
+					return answer(200, string(links))
+				})}}
+				items, err := client.Read(t.Context(), classicLink)
+				if tt.persistent && (err == nil || !strings.Contains(err.Error(), fmt.Sprintf("HTTP %d", tt.status)) || items != nil) {
+					t.Fatalf("throttled inventory = %v, error = %v", items, err)
+				}
+				if !tt.persistent && (err != nil || len(items) != 26) {
+					t.Fatalf("retried inventory = %d items, error = %v", len(items), err)
+				}
+				if len(batches) < 2 || batches[1].Sub(batches[0]) < 500*time.Millisecond {
+					t.Fatalf("requests were not paced: %v", batches)
+				}
+				if tt.wait == 0 {
+					if len(batches) != 2 {
+						t.Fatalf("retried before the requested long wait: %v", batches)
+					}
+				} else if len(batches) != 3 || batches[2].Sub(batches[1]) != tt.wait {
+					t.Fatalf("retry skipped the requested wait: %v", batches)
+				}
+			})
+		})
 	}
 }
 

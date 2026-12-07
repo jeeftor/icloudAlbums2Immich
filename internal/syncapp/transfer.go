@@ -41,6 +41,9 @@ func (e *Engine) download(ctx context.Context, resource icloud.Resource) (downlo
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != 200 {
+			if err := icloud.RateLimitError(resp.StatusCode); err != nil {
+				return err
+			}
 			return statusError(resp.StatusCode)
 		}
 		file, err := os.CreateTemp(filepath.Join(e.cfg.DataDir, "transfers"), "transfer-*")
@@ -73,8 +76,8 @@ func retryTransfer(ctx context.Context, run func() error) error {
 			return ctx.Err()
 		}
 		err = run()
-		if err == nil {
-			return nil
+		if err == nil || errors.Is(err, icloud.ErrThrottled) {
+			return err
 		}
 		var status statusError
 		if errors.As(err, &status) && status >= 400 && status < 500 && status != 408 && status != 429 {

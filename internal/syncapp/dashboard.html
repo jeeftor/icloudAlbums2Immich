@@ -37,10 +37,14 @@
     <h2 id="preview-heading">Sync preview</h2>
     {{range .Preview}}
     <div class="preview-row">
+      {{if .Error}}
+      <p><strong>{{.AlbumID}}</strong> <span class="muted">Counts and planned changes unavailable</span></p>
+      <p class="notice notice-error" role="alert">{{.Error}}</p>
+      {{else}}
       <p><strong>{{.AlbumID}}</strong> <span class="muted">{{.Planned}} to upload or attach · {{.Detached}} to detach</span></p>
       <p class="album-meta">{{.Photos}} photos · {{.Videos}} videos · {{.LivePhotos}} Live Photos</p>
       {{with .AlbumRename}}<p>Rename Immich album from {{.From}} to {{.To}}</p>{{end}}
-      {{if .Error}}<p class="notice notice-error" role="alert">{{.Error}}</p>{{end}}
+      {{end}}
       {{range .Warnings}}<p class="notice notice-warn">{{.}}</p>{{end}}
     </div>
     {{end}}
