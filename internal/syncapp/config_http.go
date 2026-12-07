@@ -30,13 +30,14 @@ type settingView struct {
 }
 
 type configurationView struct {
-	Revision       string        `json:"revision"`
-	Settings       []settingView `json:"settings"`
-	Albums         []albumView   `json:"albums"`
-	AlbumSource    string        `json:"album_source"`
-	AlbumsEditable bool          `json:"albums_editable"`
-	Interval       settingView   `json:"-"`
-	AlbumPrefix    settingView   `json:"-"`
+	Revision        string        `json:"revision"`
+	Settings        []settingView `json:"settings"`
+	Albums          []albumView   `json:"albums"`
+	AlbumSource     string        `json:"album_source"`
+	AlbumsEditable  bool          `json:"albums_editable"`
+	Interval        settingView   `json:"-"`
+	AlbumPrefix     settingView   `json:"-"`
+	ImmichPublicURL settingView   `json:"-"`
 }
 
 type configPage struct {
@@ -92,13 +93,17 @@ func (d *dashboard) configView() (configurationView, error) {
 	if prefixOverridden {
 		view.AlbumPrefix.Source = "environment"
 	}
+	view.ImmichPublicURL = settingView{
+		Key: "immich_public_url", Label: "Immich web URL", Value: current.ImmichPublicURL,
+		Source: sourceOf("immich_public_url", "IMMICH_PUBLIC_URL"), Editable: writable && !supplied("IMMICH_PUBLIC_URL"),
+	}
 	view.Settings = []settingView{
 		{Key: "immich_url", Label: "Immich URL", Value: startup.ImmichURL, Source: sourceOf("immich_url", "IMMICH_URL")},
 		{Key: "public_origin", Label: "Dashboard origin", Value: startup.PublicOrigin, Source: sourceOf("public_origin", "PUBLIC_ORIGIN")},
 		{Key: "port", Label: "HTTP port", Value: strconv.Itoa(startup.Port), Source: sourceOf("port", "PORT")},
 		{Key: "data_dir", Label: "State directory", Value: startup.DataDir, Source: sourceOf("data_dir", "DATA_DIR")},
 		{Key: "immich_api_key", Label: "Immich API key", Value: "Configured", Source: "environment"},
-		view.Interval, view.AlbumPrefix,
+		view.Interval, view.AlbumPrefix, view.ImmichPublicURL,
 	}
 	if _, overridden := lookupAlbumsEnv(); overridden {
 		view.AlbumSource = "environment"
@@ -149,6 +154,9 @@ func (d *dashboard) formConfig(w http.ResponseWriter, r *http.Request) {
 	case "prefix":
 		prefix := r.PostForm.Get("album_prefix")
 		edit.action, edit.settings.AlbumPrefix = "settings", &prefix
+	case "immich_public_url":
+		webURL := r.PostForm.Get("immich_public_url")
+		edit.action, edit.settings.ImmichPublicURL = "settings", &webURL
 	case "add", "edit", "remove":
 	default:
 		http.Error(w, "unknown configuration action", http.StatusBadRequest)

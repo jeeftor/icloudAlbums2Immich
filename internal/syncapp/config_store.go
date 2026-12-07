@@ -38,8 +38,9 @@ type configChange struct {
 }
 
 type settingsInput struct {
-	Interval    *string `json:"sync_interval"`
-	AlbumPrefix *string `json:"album_prefix"`
+	Interval        *string `json:"sync_interval"`
+	AlbumPrefix     *string `json:"album_prefix"`
+	ImmichPublicURL *string `json:"immich_public_url"`
 }
 
 type albumInput struct {
@@ -88,7 +89,8 @@ func (s *configStore) seed() error {
 	data, err := yaml.Marshal(map[string]any{
 		"immich_url": cfg.ImmichURL, "public_origin": cfg.PublicOrigin,
 		"port": cfg.Port, "data_dir": cfg.DataDir, "sync_interval": cfg.Interval.String(), "albums": cfg.Albums,
-		"album_prefix": cfg.albumPrefix(),
+		"album_prefix":      cfg.albumPrefix(),
+		"immich_public_url": cfg.ImmichPublicURL,
 	})
 	if err != nil {
 		return err
@@ -179,7 +181,7 @@ func (s *configStore) update(revision string, edit configChange) (string, error)
 
 // editSettings prepares a single YAML update for the requested live settings.
 func editSettings(data []byte, settings settingsInput) ([]byte, error) {
-	if settings.Interval == nil && settings.AlbumPrefix == nil {
+	if settings.Interval == nil && settings.AlbumPrefix == nil && settings.ImmichPublicURL == nil {
 		return nil, errors.New("provide at least one setting")
 	}
 	if settings.Interval != nil {
@@ -199,7 +201,17 @@ func editSettings(data []byte, settings settingsInput) ([]byte, error) {
 		if _, set := os.LookupEnv("ALBUM_PREFIX"); set {
 			return nil, errEnvOverride
 		}
-		return editYAML(data, "album_prefix", strings.TrimSpace(*settings.AlbumPrefix))
+		var err error
+		data, err = editYAML(data, "album_prefix", strings.TrimSpace(*settings.AlbumPrefix))
+		if err != nil {
+			return nil, err
+		}
+	}
+	if settings.ImmichPublicURL != nil {
+		if supplied("IMMICH_PUBLIC_URL") {
+			return nil, errEnvOverride
+		}
+		return editYAML(data, "immich_public_url", strings.TrimSpace(*settings.ImmichPublicURL))
 	}
 	return data, nil
 }

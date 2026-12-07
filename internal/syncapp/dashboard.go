@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -44,6 +45,7 @@ type albumView struct {
 	SourceURL  string   `json:"-"`
 	SourceKind string   `json:"-"`
 	TargetName string   `json:"-"`
+	ImmichLink string   `json:"-"`
 }
 
 // viewAlbum projects a validated album for the browser and redacted APIs.
@@ -306,6 +308,15 @@ func (d *dashboard) albumStatus(ctx context.Context) ([]albumView, error) {
 	prefix := snapshot.config.albumPrefix()
 	for _, a := range snapshot.config.Albums {
 		view := viewAlbum(a, prefix)
+		if webURL := snapshot.config.ImmichPublicURL; webURL != "" {
+			state, err := s.load(ctx, a.ID)
+			if err != nil {
+				return nil, err
+			}
+			if state.RemoteID != "" && (state.SourceIdentity == "" || state.SourceIdentity == sourceIdentity(a.URL)) {
+				view.ImmichLink, _ = url.JoinPath(webURL, "albums", url.PathEscape(state.RemoteID))
+			}
+		}
 		view.History, err = s.history(ctx, a.ID)
 		if err != nil {
 			return nil, err

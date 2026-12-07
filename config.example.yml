@@ -1,4 +1,5 @@
 immich_url: https://immich.example.org
+# immich_public_url: https://immich.example.org
 public_origin: https://icloud-sync.example.org
 port: 8080
 data_dir: /data

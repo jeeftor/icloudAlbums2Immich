@@ -7,6 +7,7 @@
 - The Compose example builds the local image from a checkout by default and can select a published image through `ICLOUD_SYNC_IMAGE`. It joins the reverse proxy network without publishing a host port and provides outbound connectivity. Plain `make` prints available targets.
 - Mount the service's configuration directory at `/config` and serve with `--config /config/config.yml`. The non-root service creates a missing file from defaults and the current environment, including configured albums. API keys and MCP tokens stay in the environment. Allow an empty album list during setup. The CLI and the dashboard read the same file.
 - Apply explicit environment overrides above saved values without rewriting an existing file. Removing an override reveals the saved value. `ALBUMS_JSON` owns the entire album list when set. `ALBUM_PREFIX` overrides `album_prefix`, including when set to an empty value. Keep the existing read-only file and environment-only deployments usable. Configuration edits can change the interval, album list, and name prefix. Listener, state directory, and Immich destination settings are set at startup.
+- Accept an optional live `immich_public_url` setting for browser links, with an `IMMICH_PUBLIC_URL` environment override. The browser URL does not affect the server-side Immich connection. A blank file value disables the links.
 
 ## Acceptance
 

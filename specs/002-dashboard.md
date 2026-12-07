@@ -12,6 +12,7 @@
 - Label the setting source and editability separately, using text and color. Explain that you can edit file-owned startup settings in YAML and apply them by restarting the container.
 - Dashboard and Configuration link to the original iCloud gallery. Configuration can reveal the full saved link for copying, including environment-managed albums. The reverse proxy protects the browser pages. Never send the dashboard URL as a referrer to the gallery.
 - Both pages identify the iCloud link format as Classic or CloudKit. Show the planned Immich album name on the dashboard using the effective configuration, including the prefix.
+- With a browser-facing Immich URL configured, link to the managed destination album from the dashboard once its Immich ID is known.
 - Expose the same configuration operations through the authenticated JSON API under `/api/config` and `/api/albums`. Require an `If-Match` revision for writes, validate the entire resulting file, and replace it atomically. Omit credentials and album share links from read responses. Blank link fields in edits keep the existing link.
 - Optionally serve a read-only MCP endpoint at `/mcp` over Streamable HTTP. It lists albums, shows status and recent runs, and previews syncs through the existing worker. Validate browser origins and omit share links and credentials from results.
 - A configured `MCP_TOKEN` always requires bearer authentication. With no token, `MCP_ALLOW_UNAUTHENTICATED=true` enables access from direct private or loopback peers. The endpoint is disabled when neither setting enables it. Use unauthenticated mode only on private networks. If you use a proxy, restrict access to `/mcp` at the proxy because the app sees the proxy's address.
@@ -24,6 +25,7 @@
 - Verify the gallery and saved-link controls for both supported iCloud link formats. Check that REST and MCP responses omit them. Verify both browser pages at desktop and phone widths.
 - Verify the build version on both pages matches the CLI, and verify the source and editability labels for environment, file, and default settings.
 - Verify that the dashboard destination name reflects the default, edited, and cleared prefix, and that both link formats are labeled on both pages.
+- Verify that the Immich link uses the browser-facing base URL and the saved destination ID. Verify that a missing base URL or destination ID hides the link.
 - Verify in a browser that a slow preview shows progress immediately, prevents duplicate requests, and displays the result or a recoverable error.
 - Verify MCP tool discovery, authentication, status, history, and preview through a standard client.
 - Verify the dashboard and MCP preview show the current and proposed names for a planned album rename. Omit the rename when the name already matches.

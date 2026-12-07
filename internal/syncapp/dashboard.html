@@ -68,7 +68,10 @@
         {{range .Warnings}}<p class="notice notice-warn">{{.}}</p>{{end}}
         {{end}}
         <div class="card-actions">
-          <a class="text-link" href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer">Open in iCloud <span aria-hidden="true">↗</span></a>
+          <div class="actions">
+            <a class="text-link" href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer">Open in iCloud <span aria-hidden="true">↗</span></a>
+            {{if .ImmichLink}}<a class="text-link" href="{{.ImmichLink}}" target="_blank" rel="noopener noreferrer">Open in Immich <span aria-hidden="true">↗</span></a>{{end}}
+          </div>
           <div class="actions">
             <form method="post" action="/preview" data-run="preview"><input type="hidden" name="album" value="{{.ID}}"><button>Preview sync</button></form>
             <form method="post" action="/sync" data-run="sync"><input type="hidden" name="album" value="{{.ID}}"><button class="soft">Sync now</button></form>
