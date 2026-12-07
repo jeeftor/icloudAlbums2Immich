@@ -77,14 +77,18 @@ func ParseLink(link string) (format, token string, err error) {
 	return format, token, nil
 }
 
-// Read retrieves and validates a public album's complete inventory.
-func (c Client) Read(ctx context.Context, link string) (Snapshot, error) {
+// ResolveLinks fills temporary URLs for a batch from a validated inventory.
+type ResolveLinks func(context.Context, Snapshot) error
+
+// Inventory returns a complete album listing and a resolver when links are obtained separately.
+func (c Client) Inventory(ctx context.Context, link string) (Snapshot, ResolveLinks, error) {
 	format, token, err := ParseLink(link)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if format == "CloudKit" {
-		return c.cloudKit(ctx, token)
+		items, err := c.cloudKit(ctx, token)
+		return items, nil, err
 	}
 	return c.sharedStreams(ctx, token)
 }

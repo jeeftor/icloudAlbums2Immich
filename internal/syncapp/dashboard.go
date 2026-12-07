@@ -46,15 +46,16 @@ var pageFunctions = template.FuncMap{
 var dashboardTemplate = template.Must(template.New("dashboard").Funcs(pageFunctions).Parse(dashboardHTML))
 
 type albumView struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Mode       string   `json:"mode"`
-	Latest     *Result  `json:"latest,omitempty"`
-	History    []Result `json:"history,omitempty"`
-	SourceURL  string   `json:"-"`
-	SourceKind string   `json:"-"`
-	TargetName string   `json:"-"`
-	ImmichLink string   `json:"-"`
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Mode       string     `json:"mode"`
+	Latest     *Result    `json:"latest,omitempty"`
+	History    []Result   `json:"history,omitempty"`
+	RetryAt    *time.Time `json:"retry_at,omitempty"`
+	SourceURL  string     `json:"-"`
+	SourceKind string     `json:"-"`
+	TargetName string     `json:"-"`
+	ImmichLink string     `json:"-"`
 }
 
 // viewAlbum projects a validated album for the browser and redacted APIs.
@@ -326,6 +327,13 @@ func (d *dashboard) albumStatus(ctx context.Context) ([]albumView, error) {
 	prefix := snapshot.config.albumPrefix()
 	for _, a := range snapshot.config.Albums {
 		view := viewAlbum(a, prefix)
+		cooldown, err := readCooldown(d.engine.cooldownPath(a.URL))
+		if err != nil {
+			return nil, err
+		}
+		if cooldown.Until.After(time.Now()) {
+			view.RetryAt = &cooldown.Until
+		}
 		if webURL := snapshot.config.ImmichPublicURL; webURL != "" {
 			state, err := s.load(ctx, a.ID)
 			if err != nil {

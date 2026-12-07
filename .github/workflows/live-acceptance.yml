@@ -8,29 +8,8 @@ permissions:
   contents: read
 
 jobs:
-  apple:
-    name: Apple media
-    runs-on: ubuntu-latest
-    environment: live-acceptance
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-      - name: Read and download controlled Apple album media
-        env:
-          ICLOUD_CLASSIC_ALBUM_URL: ${{ secrets.ICLOUD_CLASSIC_ALBUM_URL }}
-          ICLOUD_CLOUDKIT_ALBUM_URL: ${{ secrets.ICLOUD_CLOUDKIT_ALBUM_URL }}
-        run: |
-          if [ -z "$ICLOUD_CLASSIC_ALBUM_URL" ] || [ -z "$ICLOUD_CLOUDKIT_ALBUM_URL" ]; then
-            echo "Configure both album secrets in the live-acceptance environment."
-            exit 1
-          fi
-          go test -count=1 -v ./internal/icloud -run '^TestLivePublicAlbums$'
-
   immich:
-    name: Immich sync and playback
+    name: Apple media, Immich sync, and playback
     runs-on: ubuntu-latest
     environment: live-acceptance
     timeout-minutes: 20
@@ -100,12 +79,17 @@ jobs:
               env_file.write("TEST_IMMICH_API_KEY=" + key + "\n")
               env_file.write("TEST_IMMICH_PASSWORD=" + account["password"] + "\n")
           PY
-      - name: Verify sync with the documented Immich API key permissions
+      - name: Read each Apple album once and import samples into Immich
         env:
           ICLOUD_CLASSIC_ALBUM_URL: ${{ secrets.ICLOUD_CLASSIC_ALBUM_URL }}
           ICLOUD_CLOUDKIT_ALBUM_URL: ${{ secrets.ICLOUD_CLOUDKIT_ALBUM_URL }}
           TEST_IMMICH_PLAYBACK_TARGETS: ${{ runner.temp }}/immich-playback-targets.txt
-        run: go test -count=1 -v ./internal/syncapp -run '^TestLiveImmich$'
+        run: |
+          if [ -z "$ICLOUD_CLASSIC_ALBUM_URL" ] || [ -z "$ICLOUD_CLOUDKIT_ALBUM_URL" ]; then
+            echo "Configure both album secrets in the live-acceptance environment."
+            exit 1
+          fi
+          go test -count=1 -v ./internal/syncapp -run '^TestLiveImmich$'
       - name: Verify imported videos and Live Photo playback in Immich
         env:
           TEST_IMMICH_PLAYBACK_TARGETS: ${{ runner.temp }}/immich-playback-targets.txt

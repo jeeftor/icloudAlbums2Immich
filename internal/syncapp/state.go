@@ -57,6 +57,7 @@ type Result struct {
 	Planned       int
 	AlbumRename   *AlbumRename `json:",omitempty"`
 	Stopped       bool         `json:",omitempty"`
+	RetryAt       *time.Time   `json:",omitempty"`
 	Error         string
 	Warnings      []string
 }

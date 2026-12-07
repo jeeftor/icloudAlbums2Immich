@@ -40,6 +40,7 @@
       {{if .Error}}
       <p><strong>{{.AlbumID}}</strong> <span class="muted">Counts and planned changes unavailable</span></p>
       <p class="notice notice-error" role="alert">{{.Error}}</p>
+      {{with .RetryAt}}<p class="album-meta">Next eligible retry {{when .}}</p>{{end}}
       {{else}}
       <p><strong>{{.AlbumID}}</strong> <span class="muted">{{.Planned}} to upload or attach · {{.Detached}} to detach</span></p>
       <p class="album-meta">{{.Photos}} photos · {{.Videos}} videos · {{.LivePhotos}} Live Photos</p>
@@ -57,7 +58,8 @@
       <article class="panel album-card" data-album="{{.ID}}">
         <div class="card-heading">
           <h3>{{.Name}}</h3>
-          {{if not .Latest}}<span class="status">No runs yet</span>
+          {{if .RetryAt}}<span class="status status-warn">iCloud paused</span>
+          {{else if not .Latest}}<span class="status">No runs yet</span>
           {{else if .Latest.Stopped}}<span class="status status-warn">Stopped</span>
           {{else if .Latest.Error}}<span class="status status-error">Sync failed</span>
           {{else if .Latest.Warnings}}<span class="status status-warn">Sync warning</span>
@@ -65,6 +67,7 @@
         </div>
         <p class="album-meta">{{.SourceKind}} iCloud · {{if eq .Mode "mirror"}}Mirror mode{{else}}Keep mode{{end}}{{if .Latest}} · Last run {{when .Latest.Finished}}{{end}}</p>
         <p class="album-target"><span>Immich album</span> <strong>{{.TargetName}}</strong></p>
+        {{with .RetryAt}}<p class="notice notice-warn">Apple is limiting requests. Next eligible retry <strong>{{when .}}</strong></p>{{end}}
         {{with .Latest}}
         <dl class="metrics">
           <div><dd>{{.Photos}}</dd><dt>Photos</dt></div>

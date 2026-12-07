@@ -19,14 +19,18 @@ func TestLiveImmich(t *testing.T) {
 	if server == "" || key == "" {
 		t.Skip("disposable Immich server unavailable")
 	}
-	for _, a := range []struct{ ID, Secret, RequiredStill string }{
-		{"classic", "ICLOUD_CLASSIC_ALBUM_URL", "photo"},
-		{"cloudkit", "ICLOUD_CLOUDKIT_ALBUM_URL", "Live Photo pair"},
+	for _, a := range []struct{ ID, Secret, Format, RequiredStill string }{
+		{"classic", "ICLOUD_CLASSIC_ALBUM_URL", "Shared Streams", "photo"},
+		{"cloudkit", "ICLOUD_CLOUDKIT_ALBUM_URL", "CloudKit", "Live Photo pair"},
 	} {
 		t.Run(a.ID, func(t *testing.T) {
 			link := os.Getenv(a.Secret)
 			if link == "" {
 				t.Skip("controlled album unavailable")
+			}
+			format, _, err := icloud.ParseLink(link)
+			if err != nil || format != a.Format {
+				t.Fatal("controlled album has the wrong link format")
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 			defer cancel()
@@ -36,7 +40,7 @@ func TestLiveImmich(t *testing.T) {
 			if err := e.remote.json(ctx, http.MethodGet, "/server/version", nil, &version); err != nil || version.Major != 3 || version.Minor != 4 || version.Patch != 2 {
 				t.Fatalf("requires Immich v3.4.2, got %+v (%v)", version, err)
 			}
-			album, err := e.source.Read(ctx, link)
+			album, resolve, err := e.source.Inventory(ctx, link)
 			if err != nil {
 				t.Fatalf("read controlled album: %v", err)
 			}
@@ -60,7 +64,8 @@ func TestLiveImmich(t *testing.T) {
 			if !roles["video"] || !roles[a.RequiredStill] {
 				t.Fatalf("the controlled album must expose a standalone video and a %s", a.RequiredStill)
 			}
-			source := &fixtureSource{items: samples}
+			t.Logf("Read %d inventory entries from %s in one source read", len(album), a.Format)
+			source := &fixtureSource{items: samples, resolve: resolve}
 			e.source = source
 			run := func() Result {
 				t.Helper()

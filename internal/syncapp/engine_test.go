@@ -25,11 +25,14 @@ import (
 )
 
 type fixtureSource struct {
-	items icloud.Snapshot
-	err   error
+	items   icloud.Snapshot
+	resolve icloud.ResolveLinks
+	err     error
 }
 
-func (s *fixtureSource) Read(context.Context, string) (icloud.Snapshot, error) { return s.items, s.err }
+func (s *fixtureSource) Inventory(context.Context, string) (icloud.Snapshot, icloud.ResolveLinks, error) {
+	return s.items, s.resolve, s.err
+}
 
 type fixtureTransport func(*http.Request) (*http.Response, error)
 
@@ -302,9 +305,10 @@ func TestAppleDownloadThrottling(t *testing.T) {
 	})
 	result, err := e.Run(t.Context(), "test", false)
 	if !errors.Is(err, icloud.ErrThrottled) || !slices.Equal(downloads, []string{"/one.jpg", "/two.jpg"}) ||
-		len(result) != 1 || result[0].Uploaded != 1 || result[0].Detached != 0 || len(immich.members) != 1 {
+		len(result) != 1 || result[0].Uploaded != 1 || result[0].Detached != 0 || len(immich.members) != 1 || result[0].RetryAt == nil {
 		t.Fatalf("partial sync lost progress or continued past throttling: downloads=%v result=%+v err=%v", downloads, result, err)
 	}
+	expireCooldown(t, e.cooldownPath(e.cfg.Albums[0].URL))
 	throttle, downloads = false, nil
 	result, err = e.Run(t.Context(), "test", false)
 	if err != nil || len(result) != 1 || result[0].Reused != 1 || len(immich.members) != 3 ||
@@ -465,14 +469,14 @@ type blockingSource struct {
 	release chan struct{}
 }
 
-func (s *blockingSource) Read(ctx context.Context, _ string) (icloud.Snapshot, error) {
+func (s *blockingSource) Inventory(ctx context.Context, _ string) (icloud.Snapshot, icloud.ResolveLinks, error) {
 	if s.calls.Add(1) == 1 {
 		close(s.started)
 	}
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, nil, ctx.Err()
 	case <-s.release:
-		return icloud.Snapshot{}, nil
+		return icloud.Snapshot{}, nil, nil
 	}
 }
