@@ -23,6 +23,7 @@ func TestMCPReadOnlyTools(t *testing.T) {
 		t.Fatalf("MCP should be disabled without a token: %d", w.Code)
 	}
 	e.cfg.MCPToken = "separate-fixture-mcp-token"
+	e.cfg.MCPAllowUnauthenticated = true
 	server := httptest.NewServer(d.handler())
 	defer server.Close()
 
@@ -84,5 +85,45 @@ func TestMCPReadOnlyTools(t *testing.T) {
 	}
 	if len(remote.events) != before {
 		t.Fatal("read-only MCP tools modified Immich")
+	}
+}
+
+// TestMCPPrivatePeers verifies LAN mode authenticates the network peer and origin.
+func TestMCPPrivatePeers(t *testing.T) {
+	e, _, _ := newFixture(t, "keep")
+	e.cfg.MCPAllowUnauthenticated = true
+	handler := (&dashboard{engine: e, ctx: t.Context()}).handler()
+	for _, tc := range []struct {
+		name   string
+		peer   string
+		origin string
+		want   int
+	}{
+		{"loopback", "127.0.0.1:4567", "", http.StatusOK},
+		{"private IPv4", "192.168.1.20:4567", "", http.StatusOK},
+		{"mapped IPv4", "[::ffff:192.168.1.20]:4567", "", http.StatusOK},
+		{"private IPv6", "[fd00::20]:4567", "", http.StatusOK},
+		{"public IPv4", "203.0.113.20:4567", "", http.StatusForbidden},
+		{"public IPv6", "[2001:db8::20]:4567", "", http.StatusForbidden},
+		{"invalid peer", "unknown", "", http.StatusForbidden},
+		{"foreign origin", "192.168.1.20:4567", "https://other.example.org", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(
+				`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`,
+			))
+			request.RemoteAddr = tc.peer
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Accept", "application/json, text/event-stream")
+			request.Header.Set("X-Forwarded-For", "192.168.1.20")
+			if tc.origin != "" {
+				request.Header.Set("Origin", tc.origin)
+			}
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			if response.Code != tc.want || (tc.want == http.StatusOK && !strings.Contains(response.Body.String(), "list_albums")) {
+				t.Fatalf("got %d, want %d: %s", response.Code, tc.want, response.Body.String())
+			}
+		})
 	}
 }

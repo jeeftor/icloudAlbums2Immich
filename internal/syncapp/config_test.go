@@ -7,6 +7,21 @@ import (
 	"time"
 )
 
+// TestMCPAllowUnauthenticated validates the opt-in environment flag.
+func TestMCPAllowUnauthenticated(t *testing.T) {
+	t.Setenv("IMMICH_URL", "http://immich.example.org")
+	t.Setenv("IMMICH_API_KEY", "fixture")
+	t.Setenv("MCP_ALLOW_UNAUTHENTICATED", "true")
+	cfg, err := LoadConfig("")
+	if err != nil || !cfg.MCPAllowUnauthenticated {
+		t.Fatalf("expected LAN mode: %v", err)
+	}
+	t.Setenv("MCP_ALLOW_UNAUTHENTICATED", "typo")
+	if _, err := LoadConfig(""); err == nil {
+		t.Fatal("invalid MCP_ALLOW_UNAUTHENTICATED was accepted")
+	}
+}
+
 // TestConfigOverride verifies the normal YAML path and explicit JSON replacement.
 func TestConfigOverride(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yml")

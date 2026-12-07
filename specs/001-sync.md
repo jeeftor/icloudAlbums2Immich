@@ -12,7 +12,7 @@
 ## State and reconciliation
 
 - Persist source IDs, source fingerprints, Immich asset and album IDs, membership ownership, run history, and resumable progress in SQLite. Store a SHA-256 hash of each complete album snapshot with items ordered by source ID and short-lived URLs excluded.
-- Use the configured ID as the managed album identity. Name the album `[iCloud] <name>` and put a source note and a stable marker in its description. Recover interrupted creation using the marker. An existing album with the same name alone does not establish identity. Source notes omit bearer-style album tokens.
+- Use the configured ID as the managed album identity. Name the album using the configured global prefix and album name, with one space between them. The prefix defaults to `[iCloud]`. An empty prefix uses the album name by itself. Prefix changes rename existing managed albums on their next sync, retaining their IDs and memberships. Put a source note and a stable marker in the description. Recover interrupted creation using the marker. An existing album with the same name alone does not establish identity. Source notes omit bearer-style album tokens.
 - Read current Immich membership on every run, including unchanged snapshots. Repair missing memberships and leave existing asset tags intact.
 - Persist a separate hash of the sorted Immich membership IDs. Compare source entries to Immich through the saved source-to-asset mapping. Neither hash authorizes a removal.
 - When both hashes match the previous observation, skip reconciliation only if the saved mappings cover the complete source, the mapped assets are still members, and no pending updates or removals exist.
@@ -26,6 +26,7 @@
 - Fixtures cover both URL formats, album moves, pagination and truncation, expired links, empty and incomplete inventories, stable hashes, Live Photo pairing, and the still-only case.
 - Reconciliation tests cover interruption and retry, duplicate reuse and incompatibility, membership repair with unchanged hashes, preview, both removal modes, shared references, and replacement ordering.
 - Verify that unchanged renditions, shared renditions, and membership repairs avoid media downloads. Verify that a changed source cannot detach memberships inherited from another album.
+- Verify that changing or clearing the prefix renames the same Immich album without uploading media again.
 - Controlled live albums establish the actual resources visible through both public link formats.
 
 ## Protocol references

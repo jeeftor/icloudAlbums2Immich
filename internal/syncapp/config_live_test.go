@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -179,6 +180,52 @@ func TestRunUsesSavedAlbums(t *testing.T) {
 	results, err = d.engine.Run(t.Context(), "", false)
 	if err != nil || len(results) != 0 || len(remote.events) != 0 {
 		t.Fatalf("removed configuration caused remote changes: %+v %v", results, err)
+	}
+}
+
+// TestAlbumPrefixRenamesExistingAlbum verifies live naming and environment precedence.
+func TestAlbumPrefixRenamesExistingAlbum(t *testing.T) {
+	d, path := configuredDashboard(t)
+	fixture, source, remote := newFixture(t, "keep")
+	d.engine.remote, d.engine.source, d.engine.apple = fixture.remote, source, fixture.apple
+	source.items = icloud.Snapshot{photo("fixture", "first.jpg")}
+	h := d.handler()
+	revision := configRequest(h, "GET", "/api/config", "", "", "").Header().Get("ETag")
+	created := configRequest(h, "POST", "/api/albums", `{"name":"Family","url":"`+configLink+`"}`, revision, "")
+	if created.Code != 201 {
+		t.Fatalf("create: %d %s", created.Code, created.Body)
+	}
+	if _, err := d.engine.Run(t.Context(), "", false); err != nil || remote.album.AlbumName != "[iCloud] Family" {
+		t.Fatalf("default album name: %q, %v", remote.album.AlbumName, err)
+	}
+	saved := configRequest(h, "PATCH", "/api/config", `{"sync_interval":"30m","album_prefix":"  Shared  "}`, created.Header().Get("ETag"), "")
+	if saved.Code != 200 {
+		t.Fatalf("set prefix and interval: %d %s", saved.Code, saved.Body)
+	}
+	form := url.Values{"action": {"prefix"}, "revision": {strings.Trim(saved.Header().Get("ETag"), `"`)}, "album_prefix": {"Photos"}}
+	if w := configRequest(h, "POST", "/config", form.Encode(), "", d.engine.cfg.PublicOrigin); w.Code != 303 {
+		t.Fatalf("prefix form: %d %s", w.Code, w.Body)
+	}
+	current, err := LoadConfig(path)
+	if err != nil || current.Interval != 30*time.Minute || current.albumPrefix() != "Photos" {
+		t.Fatalf("saved settings: %v", err)
+	}
+	albumID := remote.album.ID
+	results, err := d.engine.Run(t.Context(), "", false)
+	if err != nil || len(results) != 1 || results[0].Uploaded != 0 || results[0].Attached != 0 ||
+		remote.album.ID != albumID || remote.album.AlbumName != "Photos Family" {
+		t.Fatalf("rename changed identity or assets: %+v %v", results, err)
+	}
+	t.Setenv("ALBUM_PREFIX", "")
+	view, err := d.configView()
+	if err != nil || view.AlbumPrefix.Editable || view.AlbumPrefix.Source != "environment" || view.AlbumPrefix.Value != "" {
+		t.Fatalf("empty prefix override: %+v %v", view.AlbumPrefix, err)
+	}
+	if w := configRequest(h, "PATCH", "/api/config", `{"album_prefix":"Blocked"}`, strconv.Quote(view.Revision), ""); w.Code != 409 {
+		t.Fatalf("editing an overridden prefix: %d", w.Code)
+	}
+	if _, err := d.engine.Run(t.Context(), "", false); err != nil || remote.album.AlbumName != "Family" || !remote.members["asset-1"] {
+		t.Fatalf("cleared prefix should preserve membership: %q, %v", remote.album.AlbumName, err)
 	}
 }
 

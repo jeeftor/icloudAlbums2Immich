@@ -3,6 +3,7 @@ public_origin: https://icloud-sync.example.org
 port: 8080
 data_dir: /data
 sync_interval: 1h
+album_prefix: "[iCloud]"
 albums:
   - id: family
     name: Family

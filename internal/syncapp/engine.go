@@ -109,7 +109,7 @@ func (e *Engine) run(ctx context.Context, albumID string, preview bool) ([]Resul
 			return results, errors.Join(failures, err)
 		}
 		r := Result{AlbumID: a.ID, Started: time.Now().UTC()}
-		if err := e.reconcile(ctx, store, a, preview, &r); err != nil {
+		if err := e.reconcile(ctx, store, a, cfg.config.albumPrefix(), preview, &r); err != nil {
 			r.Error = err.Error()
 			failures = errors.Join(failures, fmt.Errorf("album %s: %w", a.ID, err))
 		}
@@ -178,7 +178,7 @@ func membershipHash(members map[string]bool) string {
 }
 
 // reconcile checkpoints a validated public inventory before repairing memberships.
-func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, preview bool, r *Result) error {
+func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefix string, preview bool, r *Result) error {
 	state, err := store.load(ctx, a.ID)
 	if err != nil {
 		return err
@@ -233,7 +233,10 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, previ
 	format, _, _ := icloud.ParseLink(a.URL)
 	marker := "icloudAlbums2Immich:" + a.ID
 	description := "Synced from an iCloud Shared Album (" + format + ").\n" + marker
-	name := "[iCloud] " + a.Name
+	name := a.Name
+	if prefix != "" {
+		name = prefix + " " + a.Name
+	}
 	album, err := e.remote.findAlbum(ctx, state.RemoteID, marker)
 	if err != nil {
 		return fmt.Errorf("find Immich album: %w", err)

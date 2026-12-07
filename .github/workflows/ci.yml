@@ -70,6 +70,7 @@ jobs:
         env:
           ICLOUD_SYNC_IMAGE: icloud-sync:smoke
           PROXY_NETWORK: icloud-sync-example-proxy
+          MCP_ALLOW_UNAUTHENTICATED: 'true'
         run: |
           mkdir config
           sudo chown 65532:65532 config
@@ -87,6 +88,10 @@ jobs:
             | grep 'href="/favicon.png"'
           curl --fail --silent "http://$ip:8080/favicon.png" --output "$RUNNER_TEMP/favicon.png"
           cmp "$RUNNER_TEMP/favicon.png" internal/syncapp/favicon.png
+          curl --fail --silent -H 'Content-Type: application/json' \
+            -H 'Accept: application/json, text/event-stream' \
+            --data '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' \
+            "http://$ip:8080/mcp" | grep 'list_albums'
           sudo test -s config/config.yml
           curl --fail --silent "http://$ip:8080/config" | grep 'Set by ALBUMS_JSON'
           unset ALBUMS_JSON
