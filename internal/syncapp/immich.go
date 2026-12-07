@@ -146,7 +146,10 @@ func (c immich) members(ctx context.Context, id string) (map[string]bool, error)
 		return result, nil
 	}
 	seen := make(map[string]bool)
-	body := map[string]any{"size": 250, "filter": map[string]any{"albumIds": []string{id}}}
+	body := map[string]any{
+		"size":   250,
+		"filter": map[string]any{"albumIds": map[string][]string{"any": {id}}},
+	}
 	for range 500 {
 		var response struct {
 			Assets struct {

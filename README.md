@@ -37,6 +37,6 @@ The Docker image runs as UID and GID 65532 on Linux amd64 and arm64. Use a named
 
 ## Verification and release
 
-Run `make check` for local checks. Fixture tests need no service credentials. The live Apple workflow uses the `live-acceptance` environment. Add `ICLOUD_CLASSIC_ALBUM_URL` and `ICLOUD_CLOUDKIT_ALBUM_URL` as environment secrets. Test albums should include a regular still, a standalone movie, and a Live Photo. The workflow tests each configured URL and reports which resource roles were downloadable.
+Run `make check` for local fixture checks. These need no iCloud access or service credentials. The live Apple workflow runs on GitHub-hosted workers and uses the `live-acceptance` environment. Add `ICLOUD_CLASSIC_ALBUM_URL` and `ICLOUD_CLOUDKIT_ALBUM_URL` as environment secrets. Test albums should include a regular still, a standalone movie, and a Live Photo. The workflow tests each configured URL and reports which resource roles were downloadable.
 
 The release checklist is in [the configuration and release spec](specs/003-configuration-and-release.md). Immich v3.4.2 is the acceptance target.

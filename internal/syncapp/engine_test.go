@@ -82,8 +82,10 @@ func (f *fixtureImmich) serve(w http.ResponseWriter, r *http.Request) {
 		f.events = append(f.events, "album")
 		send(f.album)
 	case "POST /api/search/metadata":
-		var req struct{ Filter struct{ AlbumIDs []string } }
-		if json.NewDecoder(r.Body).Decode(&req) != nil || !slices.Equal(req.Filter.AlbumIDs, []string{"album"}) {
+		var req struct {
+			Filter struct{ AlbumIDs struct{ Any []string } }
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || !slices.Equal(req.Filter.AlbumIDs.Any, []string{"album"}) {
 			w.WriteHeader(400)
 			return
 		}
