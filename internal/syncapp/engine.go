@@ -2,12 +2,16 @@ package syncapp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -22,11 +26,20 @@ type albumSource interface {
 // Engine coordinates one-way reconciliation and owns the in-process worker slot.
 type Engine struct {
 	cfg    Config
+	live   *configStore
 	log    *slog.Logger
 	apple  *http.Client
 	source albumSource
 	remote immich
 	mu     sync.Mutex
+}
+
+// configuration reads the effective configuration at the start of an operation.
+func (e *Engine) configuration() (configSnapshot, error) {
+	if e.live == nil {
+		return configSnapshot{config: e.cfg}, nil
+	}
+	return e.live.read()
 }
 
 // NewEngine prepares independently scoped Apple and Immich HTTP clients.
@@ -58,13 +71,20 @@ func (e *Engine) Run(ctx context.Context, albumID string, preview bool) ([]Resul
 
 // run executes under the worker slot and acquires the state directory writer lock.
 func (e *Engine) run(ctx context.Context, albumID string, preview bool) ([]Result, error) {
+	cfg, err := e.configuration()
+	if err != nil {
+		return nil, err
+	}
 	var albums []Album
-	for _, a := range e.cfg.Albums {
+	for _, a := range cfg.config.Albums {
 		if albumID == "" || a.ID == albumID {
 			albums = append(albums, a)
 		}
 	}
 	if len(albums) == 0 {
+		if albumID == "" {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("unknown album %q", albumID)
 	}
 	if !preview {
@@ -129,11 +149,43 @@ func clearTransfers(dir string) error {
 // itemFingerprint groups the chosen renditions without signed download URLs.
 func itemFingerprint(i icloud.Item) string { return (icloud.Snapshot{i}).Hash() }
 
+// mediaFingerprint identifies the selected Apple renditions independently of listing metadata.
+func mediaFingerprint(i icloud.Item) string {
+	motion := ""
+	if i.Motion != nil {
+		motion = i.Motion.Fingerprint
+	}
+	sig, _ := json.Marshal(struct {
+		Primary string
+		Motion  string
+		Video   bool
+		Live    bool
+	}{i.Media.Fingerprint, motion, i.Video, i.Live})
+	sum := sha256.Sum256(sig)
+	return hex.EncodeToString(sum[:])
+}
+
+// membershipHash fingerprints a complete Immich membership read without assuming source IDs match.
+func membershipHash(members map[string]bool) string {
+	ids := make([]string, 0, len(members))
+	for id := range members {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	raw, _ := json.Marshal(ids)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
 // reconcile checkpoints a validated public inventory before repairing memberships.
 func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, preview bool, r *Result) error {
 	state, err := store.load(ctx, a.ID)
 	if err != nil {
 		return err
+	}
+	identity := sourceIdentity(a.URL)
+	if state.SourceIdentity != "" && state.SourceIdentity != identity {
+		return errors.New("source changed for this album ID; configure it with a new ID")
 	}
 	items, err := e.source.Read(ctx, a.URL)
 	if err != nil {
@@ -157,8 +209,13 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, previ
 	if r.MissingMotion > 0 {
 		r.Warnings = append(r.Warnings, fmt.Sprintf("Apple supplied only the still for %d Live Photos", r.MissingMotion))
 	}
+	previousHash, previousMembership, previousMode, previousAlbum := state.Hash, state.MembershipHash, state.Mode, state.RemoteID
 	state.Hash = items.Hash()
+	state.SourceIdentity = identity
 	for id, entry := range state.Items {
+		if state.Mode != "" && state.Mode != a.Mode {
+			entry.Absent = 0
+		}
 		switch {
 		case present[id] || a.Mode == "keep":
 			entry.Absent = 0
@@ -167,6 +224,7 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, previ
 		}
 		state.Items[id] = entry
 	}
+	state.Mode = a.Mode
 	if !preview {
 		if err := store.save(ctx, a.ID, state); err != nil {
 			return err
@@ -188,8 +246,15 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, previ
 	if err != nil {
 		return fmt.Errorf("read Immich membership: %w", err)
 	}
+	state.MembershipHash = membershipHash(members)
 	if preview {
 		previewChanges(items, state, members, r)
+		return nil
+	}
+	if previousHash == state.Hash && previousMembership == state.MembershipHash &&
+		previousMode == a.Mode && previousAlbum == album.ID && album.ID != "" && album.AlbumName == name &&
+		fullyReconciled(items, state, members) {
+		r.Reused = len(items)
 		return nil
 	}
 	if album.ID == "" || album.AlbumName != name {
@@ -203,11 +268,17 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, previ
 		return err
 	}
 	var failures error
+	reusable := make(map[string]itemState)
+	for _, item := range state.Items {
+		if item.MediaFingerprint != "" && item.AssetID != "" {
+			reusable[item.MediaFingerprint] = item
+		}
+	}
 	for _, i := range items {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(failures, err)
 		}
-		if err := e.reconcileItem(ctx, store, a, state, members, i, r); err != nil {
+		if err := e.reconcileItem(ctx, store, a, state, members, reusable, i, r); err != nil {
 			failures = errors.Join(failures, err)
 			r.Warnings = append(r.Warnings, err.Error())
 		}
@@ -226,10 +297,12 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, previ
 			delete(state.Pending, id)
 		}
 	}
+	state.MembershipHash = membershipHash(members)
 	if err := store.save(ctx, a.ID, state); err != nil {
 		return err
 	}
-	for _, id := range unreferenced(state) {
+	retired := unreferenced(state)
+	for _, id := range retired {
 		if members[id] {
 			detached, err := e.remote.membership(ctx, album.ID, id, false)
 			if err != nil {
@@ -238,25 +311,48 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, previ
 			if detached {
 				r.Detached++
 			}
+			delete(members, id)
 		}
 		delete(state.Owned, id)
 		if err := store.save(ctx, a.ID, state); err != nil {
 			return err
 		}
 	}
+	if len(retired) > 0 {
+		state.MembershipHash = membershipHash(members)
+		return store.save(ctx, a.ID, state)
+	}
 	return nil
 }
 
+// fullyReconciled confirms the hash match leaves no outstanding reconciliation.
+func fullyReconciled(items icloud.Snapshot, state albumState, members map[string]bool) bool {
+	if len(state.Pending) != 0 || len(items) != len(state.Items) || len(unreferenced(state)) != 0 {
+		return false
+	}
+	for _, item := range items {
+		saved := state.Items[item.ID]
+		if saved.Absent != 0 || !members[saved.AssetID] || saved.MediaFingerprint != mediaFingerprint(item) {
+			return false
+		}
+	}
+	return true
+}
+
 // reconcileItem uploads or reuses an item before retiring its old membership.
-func (e *Engine) reconcileItem(ctx context.Context, store stateStore, a Album, state albumState, members map[string]bool, i icloud.Item, r *Result) error {
+func (e *Engine) reconcileItem(ctx context.Context, store stateStore, a Album, state albumState, members map[string]bool, reusable map[string]itemState, i icloud.Item, r *Result) error {
 	prior := state.Items[i.ID]
 	wanted := itemFingerprint(i)
+	media := mediaFingerprint(i)
 	next := prior
 	beforeUploads := r.Uploaded
-	if prior.Fingerprint != wanted || prior.AssetID == "" {
+	if !matchesItem(next, wanted, media) {
 		next = state.Pending[i.ID]
+		if !matchesItem(next, wanted, media) && reusable[media].AssetID != "" {
+			next = reusable[media]
+		}
 	}
-	if next.AssetID != "" && next.Fingerprint == wanted && !members[next.AssetID] {
+	if matchesItem(next, wanted, media) && !members[next.AssetID] {
 		existing, err := e.remote.asset(ctx, next.AssetID)
 		if missingAsset(err) {
 			next.AssetID = ""
@@ -272,21 +368,24 @@ func (e *Engine) reconcileItem(ctx context.Context, store stateStore, a Album, s
 			}
 		}
 	}
-	if next.AssetID == "" || next.Fingerprint != wanted {
+	if !matchesItem(next, wanted, media) {
 		var err error
 		next, err = e.importItem(ctx, store, a, state, i, next, r)
 		if err != nil {
 			return err
 		}
+		next.MediaFingerprint = media
 		state.Pending[i.ID] = next
 		if err := store.save(ctx, a.ID, state); err != nil {
 			return err
 		}
 	}
+	next.Fingerprint, next.MediaFingerprint, next.Absent = wanted, media, 0
 	if r.Uploaded == beforeUploads {
 		r.Reused++
 	}
-	if !members[next.AssetID] {
+	wasMember := members[next.AssetID]
+	if !wasMember {
 		attached, err := e.remote.membership(ctx, state.RemoteID, next.AssetID, true)
 		if err != nil {
 			return fmt.Errorf("attach managed membership: %w", err)
@@ -297,9 +396,18 @@ func (e *Engine) reconcileItem(ctx context.Context, store stateStore, a Album, s
 			r.Attached++
 		}
 	}
+	reusable[media] = next
+	if _, pending := state.Pending[i.ID]; wasMember && !pending && next == prior {
+		return nil
+	}
 	state.Items[i.ID] = next
 	delete(state.Pending, i.ID)
 	return store.save(ctx, a.ID, state)
+}
+
+// matchesItem accepts either a previous listing match or the same selected media.
+func matchesItem(item itemState, listing, media string) bool {
+	return item.AssetID != "" && (item.Fingerprint == listing || item.MediaFingerprint == media)
 }
 
 // missingAsset recognizes statuses returned by the asset read for a missing ID.
@@ -309,7 +417,7 @@ func missingAsset(err error) bool { return errors.Is(err, statusError(404)) }
 func previewChanges(items icloud.Snapshot, state albumState, members map[string]bool, r *Result) {
 	for _, i := range items {
 		prior := state.Items[i.ID]
-		if prior.Fingerprint != itemFingerprint(i) || prior.AssetID == "" || !members[prior.AssetID] {
+		if !matchesItem(prior, itemFingerprint(i), mediaFingerprint(i)) || !members[prior.AssetID] {
 			r.Planned++
 		}
 	}

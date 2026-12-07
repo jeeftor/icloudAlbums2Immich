@@ -71,7 +71,8 @@ jobs:
           ICLOUD_SYNC_IMAGE: icloud-sync:smoke
           PROXY_NETWORK: icloud-sync-example-proxy
         run: |
-          cp config.example.yml config.yml
+          mkdir config
+          sudo chown 65532:65532 config
           docker network create "$PROXY_NETWORK"
           cleanup() {
             docker compose -f compose.example.yml down
@@ -86,3 +87,18 @@ jobs:
             | grep 'href="/favicon.png"'
           curl --fail --silent "http://$ip:8080/favicon.png" --output "$RUNNER_TEMP/favicon.png"
           cmp "$RUNNER_TEMP/favicon.png" internal/syncapp/favicon.png
+          sudo test -s config/config.yml
+          curl --fail --silent "http://$ip:8080/config" | grep 'Set by ALBUMS_JSON'
+          unset ALBUMS_JSON
+          docker compose -f compose.example.yml up -d --force-recreate --no-build --pull never
+          container=$(docker compose -f compose.example.yml ps -q icloud-albums)
+          ip=$(docker inspect --format '{{(index .NetworkSettings.Networks "icloud-sync-example-proxy").IPAddress}}' "$container")
+          curl --retry 10 --retry-delay 1 --retry-connrefused --fail --silent \
+            --dump-header "$RUNNER_TEMP/config-headers" "http://$ip:8080/api/config" | grep '"albums_editable":true'
+          revision=$(awk 'tolower($1) == "etag:" { sub(/\r$/, "", $2); print $2 }' "$RUNNER_TEMP/config-headers")
+          curl --fail --silent -H "If-Match: $revision" -H 'Content-Type: application/json' \
+            --data '{"name":"Added through API","url":"https://www.icloud.com/sharedalbum/#B1234567890abc"}' \
+            "http://$ip:8080/api/albums"
+          docker compose -f compose.example.yml restart icloud-albums
+          curl --retry 10 --retry-delay 1 --retry-connrefused --fail --silent "http://$ip:8080/api/albums" \
+            | grep 'Added through API'

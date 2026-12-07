@@ -18,17 +18,21 @@ import (
 type itemState struct {
 	AssetID           string
 	Fingerprint       string
+	MediaFingerprint  string
 	MotionID          string
 	MotionFingerprint string
 	Absent            int
 }
 
 type albumState struct {
-	RemoteID string
-	Hash     string
-	Items    map[string]itemState
-	Pending  map[string]itemState
-	Owned    map[string]bool
+	RemoteID       string
+	Hash           string
+	MembershipHash string
+	SourceIdentity string
+	Mode           string
+	Items          map[string]itemState
+	Pending        map[string]itemState
+	Owned          map[string]bool
 }
 
 // Result describes an actual run or an in-memory preview.
