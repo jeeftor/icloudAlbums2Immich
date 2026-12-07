@@ -38,12 +38,11 @@
     {{range .Preview}}
     <div class="preview-row">
       {{if .Error}}
-      <p><strong>{{.AlbumID}}</strong> <span class="muted">Counts and planned changes unavailable</span></p>
+      <p><strong>{{.AlbumID}}</strong> <span class="muted">{{if .InventoryRead}}Planned changes unavailable{{else}}Counts and planned changes unavailable{{end}}</span></p>
       <p class="notice notice-error" role="alert">{{.Error}}</p>
       {{with .RetryAt}}<p class="album-meta">Next eligible retry {{when .}}</p>{{end}}
       {{else}}
       <p><strong>{{.AlbumID}}</strong> <span class="muted">{{.Planned}} to upload or attach · {{.Detached}} to detach</span></p>
-      <p class="album-meta">{{.Photos}} photos · {{.Videos}} videos · {{.LivePhotos}} Live Photos</p>
       {{with .AlbumRename}}<p>Rename Immich album from {{.From}} to {{.To}}</p>{{end}}
       {{end}}
       {{range .Warnings}}<p class="notice notice-warn">{{.}}</p>{{end}}
@@ -60,21 +59,24 @@
           <h3>{{.Name}}</h3>
           {{if .RetryAt}}<span class="status status-warn">iCloud paused</span>
           {{else if not .Latest}}<span class="status">No runs yet</span>
-          {{else if .Latest.Stopped}}<span class="status status-warn">Stopped</span>
-          {{else if .Latest.Error}}<span class="status status-error">Sync failed</span>
+          {{else if .Latest.Stopped}}<span class="status status-warn">Last sync stopped</span>
+          {{else if .Latest.Error}}<span class="status status-error">Last sync failed</span>
           {{else if .Latest.Warnings}}<span class="status status-warn">Sync warning</span>
           {{else}}<span class="status status-ok">Synced</span>{{end}}
         </div>
-        <p class="album-meta">{{.SourceKind}} iCloud · {{if eq .Mode "mirror"}}Mirror mode{{else}}Keep mode{{end}}{{if .Latest}} · Last run {{when .Latest.Finished}}{{end}}</p>
+        <p class="album-meta">{{.SourceKind}} iCloud · {{if eq .Mode "mirror"}}Mirror mode{{else}}Keep mode{{end}}{{if .Latest}} · Last sync {{when .Latest.Finished}}{{end}}</p>
         <p class="album-target"><span>Immich album</span> <strong>{{.TargetName}}</strong></p>
         {{with .RetryAt}}<p class="notice notice-warn">Apple is limiting requests. Next eligible retry <strong>{{when .}}</strong></p>{{end}}
-        {{with .Latest}}
+        {{with .Inventory}}
+        <p class="album-meta">iCloud inventory · {{if .FromPreview}}Previewed{{else}}From sync ending{{end}} {{when .Finished}}</p>
         <dl class="metrics">
           <div><dd>{{.Photos}}</dd><dt>Photos</dt></div>
           <div><dd>{{.Videos}}</dd><dt>Videos</dt></div>
           <div><dd>{{.LivePhotos}}</dd><dt>Live Photos</dt></div>
         </dl>
-        {{if .Error}}<p class="notice notice-error" role="alert">{{.Error}}</p>{{end}}
+        {{else}}{{if .Latest}}<p class="album-meta">iCloud inventory unavailable</p>{{end}}{{end}}
+        {{with .Latest}}
+        {{if .Error}}<p class="notice notice-error">Last sync error · {{.Error}}</p>{{end}}
         {{range .Warnings}}<p class="notice notice-warn">{{.}}</p>{{end}}
         {{end}}
         <div class="album-activity">{{if and $.Active (eq $.Active.Scope .ID)}}{{template "activity" $.Active}}{{end}}</div>
