@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"path"
 	"regexp"
 	"strconv"
@@ -44,6 +45,10 @@ type classicEntry struct {
 }
 
 var classicHost = regexp.MustCompile(`^p[0-9]+-sharedstreams\.icloud\.com$`)
+var errMissingClassicLink = errors.New("Shared Streams did not resolve a selected rendition")
+
+const classicBatchSize = 100
+const classicFallbackSize = 25
 
 // classicPost follows the partition move used by the Shared Streams website.
 func (c Client) classicPost(ctx context.Context, host *string, token, endpoint string, data any, result any) error {
@@ -111,40 +116,58 @@ func (c Client) sharedStreams(ctx context.Context, token string) (Snapshot, erro
 		c.progress("Resolving iCloud media links", 0, len(result))
 	}
 	var nextBatch time.Time
-	for start := 0; start < len(result); start += 25 {
-		batch := result[start:min(start+25, len(result))]
-		ids := make([]string, 0, len(batch))
-		for _, item := range batch {
-			ids = append(ids, item.ID)
-		}
-		var response struct {
-			Items map[string]struct {
-				Host string `json:"url_location"`
-				Path string `json:"url_path"`
-			} `json:"items"`
-		}
+	batchSize := classicBatchSize
+	for start := 0; start < len(result); {
 		if err := waitForApple(ctx, time.Until(nextBatch)); err != nil {
 			return nil, err
 		}
-		if err := c.classicPost(ctx, &host, token, "webasseturls", map[string]any{"photoGuids": ids}, &response); err != nil {
-			return nil, err
-		}
+		batch := result[start:min(start+batchSize, len(result))]
+		err := c.resolveClassicLinks(ctx, &host, token, batch)
 		nextBatch = time.Now().Add(500 * time.Millisecond)
-		for i := range batch {
-			for _, resource := range []*Resource{&batch[i].Media, batch[i].Motion} {
-				if resource == nil {
-					continue
-				}
-				location := response.Items[resource.Fingerprint]
-				resource.URL = "https://" + location.Host + location.Path
-				if !strings.HasPrefix(location.Path, "/") || !AppleURL(resource.URL) {
-					return nil, errors.New("Shared Streams did not resolve a selected rendition")
-				}
+		if err != nil {
+			if len(batch) > classicFallbackSize && (errors.Is(err, errMissingClassicLink) ||
+				errors.Is(err, statusError(http.StatusBadRequest)) || errors.Is(err, statusError(http.StatusRequestEntityTooLarge)) ||
+				errors.Is(err, statusError(http.StatusUnprocessableEntity))) {
+				batchSize = classicFallbackSize
+				continue
 			}
+			return nil, fmt.Errorf("resolve media links after %d of %d items: %w", start, len(result), err)
 		}
-		c.progress("Resolving iCloud media links", start+len(batch), len(result))
+		start += len(batch)
+		c.progress("Resolving iCloud media links", start, len(result))
 	}
 	return result, nil
+}
+
+// resolveClassicLinks validates every requested rendition before the batch can count as complete.
+func (c Client) resolveClassicLinks(ctx context.Context, host *string, token string, batch Snapshot) error {
+	ids := make([]string, 0, len(batch))
+	for _, item := range batch {
+		ids = append(ids, item.ID)
+	}
+	var response struct {
+		Items map[string]struct {
+			Host string `json:"url_location"`
+			Path string `json:"url_path"`
+		} `json:"items"`
+	}
+	if err := c.classicPost(ctx, host, token, "webasseturls", map[string]any{"photoGuids": ids}, &response); err != nil {
+		return err
+	}
+	for i := range batch {
+		for _, resource := range []*Resource{&batch[i].Media, batch[i].Motion} {
+			if resource == nil {
+				continue
+			}
+			location := response.Items[resource.Fingerprint]
+			resourceURL := "https://" + location.Host + location.Path
+			if !strings.HasPrefix(location.Path, "/") || !AppleURL(resourceURL) {
+				return errMissingClassicLink
+			}
+			resource.URL = resourceURL
+		}
+	}
+	return nil
 }
 
 // bestClassic picks a rendition by its role, original designation, and quality.

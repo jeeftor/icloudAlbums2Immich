@@ -16,6 +16,10 @@ import (
 // ErrThrottled identifies an Apple request limited by the upstream service.
 var ErrThrottled = errors.New("Apple is limiting requests")
 
+type statusError int
+
+func (s statusError) Error() string { return fmt.Sprintf("Apple returned HTTP %d", s) }
+
 // RateLimitError reports Apple throttling for an HTTP status, if present.
 func RateLimitError(status int) error {
 	if status == http.StatusTooManyRequests || status == 509 {
@@ -99,7 +103,7 @@ func (c Client) post(ctx context.Context, endpoint string, body any, result any)
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != 200 && resp.StatusCode != 330 {
-			return resp.StatusCode, fmt.Errorf("Apple returned HTTP %d", resp.StatusCode)
+			return resp.StatusCode, statusError(resp.StatusCode)
 		}
 		dec := json.NewDecoder(io.LimitReader(resp.Body, 64<<20))
 		if err := dec.Decode(result); err != nil {
