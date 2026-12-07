@@ -112,6 +112,19 @@ func TestLiveImmich(t *testing.T) {
 						t.Fatalf("video playback endpoint: %v", err)
 					}
 				}
+				if sample.Motion != nil && os.Getenv("TEST_IMMICH_LIVE_STILLS") != "" {
+					file, err := os.OpenFile(os.Getenv("TEST_IMMICH_LIVE_STILLS"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+					if err != nil {
+						t.Fatal(err)
+					}
+					_, writeErr := io.WriteString(file, ref.AssetID+"\n")
+					if err := file.Close(); err != nil {
+						t.Fatal(err)
+					}
+					if writeErr != nil {
+						t.Fatal(writeErr)
+					}
+				}
 			}
 			source.items = samples[1:]
 			if run().Detached != 0 || run().Detached != 1 {

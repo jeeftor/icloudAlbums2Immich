@@ -7,6 +7,7 @@ on:
     paths:
       - internal/icloud/**
       - internal/syncapp/**
+      - .github/scripts/verify-live-playback.cjs
       - .github/workflows/live-acceptance.yml
 
 permissions:
@@ -83,12 +84,27 @@ jobs:
           key = post("/api-keys", {"name": "Acceptance", "permissions": ["all"]},
                      {"Authorization": "Bearer " + token})["secret"]
           print("::add-mask::" + key)
+          print("::add-mask::" + account["password"])
           with open(os.environ["GITHUB_ENV"], "a") as env_file:
               env_file.write("TEST_IMMICH_URL=" + base + "\n")
               env_file.write("TEST_IMMICH_API_KEY=" + key + "\n")
+              env_file.write("TEST_IMMICH_PASSWORD=" + account["password"] + "\n")
           PY
       - name: Verify sync against Immich
         env:
           ICLOUD_CLASSIC_ALBUM_URL: ${{ secrets.ICLOUD_CLASSIC_ALBUM_URL }}
           ICLOUD_CLOUDKIT_ALBUM_URL: ${{ secrets.ICLOUD_CLOUDKIT_ALBUM_URL }}
+          TEST_IMMICH_LIVE_STILLS: ${{ runner.temp }}/immich-live-stills.txt
         run: go test -count=1 -v ./internal/syncapp -run '^TestLiveImmich$'
+      - name: Play imported Live Photos in Immich
+        env:
+          TEST_IMMICH_LIVE_STILLS: ${{ runner.temp }}/immich-live-stills.txt
+        run: |
+          if [ ! -s "$TEST_IMMICH_LIVE_STILLS" ]; then
+            echo "No Live Photo pairs were available for browser playback."
+            exit 0
+          fi
+          browser_tools="$RUNNER_TEMP/immich-browser"
+          npm install --prefix "$browser_tools" --no-save playwright@1.65.2
+          "$browser_tools/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$browser_tools/node_modules" node .github/scripts/verify-live-playback.cjs
