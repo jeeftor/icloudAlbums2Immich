@@ -31,7 +31,7 @@ jobs:
             echo "Configure at least one album secret in the live-acceptance environment."
             exit 1
           fi
-          go test -v ./internal/icloud -run '^TestLivePublicAlbums$'
+          go test -count=1 -v ./internal/icloud -run '^TestLivePublicAlbums$'
       - name: Start disposable Immich v3.4.2
         run: |
           mkdir -p "$RUNNER_TEMP/immich"
@@ -55,6 +55,7 @@ jobs:
             fi
             sleep 2
           done
+          printf 'Immich API did not become ready after %s attempts.\n' "$attempt"
           docker compose logs --no-color --tail 100 immich-server database
           exit 1
       - name: Create disposable Immich account and key
@@ -90,4 +91,4 @@ jobs:
         env:
           ICLOUD_CLASSIC_ALBUM_URL: ${{ secrets.ICLOUD_CLASSIC_ALBUM_URL }}
           ICLOUD_CLOUDKIT_ALBUM_URL: ${{ secrets.ICLOUD_CLOUDKIT_ALBUM_URL }}
-        run: go test -v ./internal/syncapp -run '^TestLiveImmich$'
+        run: go test -count=1 -v ./internal/syncapp -run '^TestLiveImmich$'

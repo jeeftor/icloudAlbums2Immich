@@ -1,5 +1,6 @@
 /bin/
 /config.yml
+/compose.yml
 /.env
 /data/
 .DS_Store

@@ -1,42 +1,96 @@
 # iCloud Albums to Immich
 
-Sync a public iCloud Shared Album into an Immich album. The tool reads classic Shared Streams links and newer CloudKit links anonymously. It uploads photos and standalone videos and links Live Photo motion when Apple exposes it. Live Photos with an identified but unavailable motion resource import as stills with a warning.
+Automatically copy public iCloud Shared Albums into Immich. Import photos and standalone videos, link Live Photo motion when Apple provides it, and choose whether to keep or detach photos that disappear from the source. Manage syncs from a browser dashboard or the command line.
 
-## Configure and run
+## Docker quick start
 
-Copy `config.example.yml` to `config.yml`, set the Immich URL and your albums, and provide `IMMICH_API_KEY` through your environment. Use your Immich account key with album read, create, update, add and remove permissions, plus asset read, upload and update and metadata search permissions. The configured ID determines album identity. Keep it stable when you rename an album.
+You need Docker with the Compose plugin, a running Immich instance, and an authenticated HTTPS reverse proxy on a Docker network. Use a public iCloud Shared Album link that opens in a private browser window without an Apple sign-in.
+
+1. Clone the feature branch and copy the examples.
+
+   ```sh
+   git clone --branch feature/initial-sync https://github.com/jeeftor/icloudAlbums2Immich.git
+   cd icloudAlbums2Immich
+   cp compose.example.yml compose.yml
+   cp config.example.yml config.yml
+   cp .env.example .env
+   ```
+
+2. In `config.yml`, set `immich_url` to an address reachable from the container, `public_origin` to your dashboard’s exact HTTPS origin, and replace the sample album URL. Use an Immich API key with `album.read`, `album.create`, `album.update`, `albumAsset.create`, `albumAsset.delete`, `asset.read`, `asset.upload`, and `asset.update` permissions. Put the key in `.env` as `IMMICH_API_KEY`.
+
+3. In `.env`, set `PROXY_NETWORK` to the Docker network your reverse proxy already joins. Configure the proxy to forward your dashboard hostname to `http://icloud-albums:8080` and enforce authentication. Compose publishes no host port.
+
+4. Build and start from this checkout.
+
+   ```sh
+   docker compose up -d --build
+   docker compose logs --tail=50 icloud-albums
+   ```
+
+   Open your dashboard URL, click **Preview**, and review the proposed changes. Click **Sync Now** to apply them. Scheduled syncs run hourly by default. Set `sync_interval: 0` to disable automatic runs.
+
+The named `sync-data` volume keeps SQLite state across container restarts and upgrades. The image runs as UID and GID `65532` on Linux amd64 and arm64. On Linux, make sure that UID can read your bind-mounted `config.yml` and write to `/data` if you mount a host directory there.
+
+### Use a published image
+
+When the release image is available, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.0.0` in `.env`. Pull and start it with:
 
 ```sh
-make
-make build
-bin/icloudAlbums2Immich --config config.yml sync --dry-run
-bin/icloudAlbums2Immich --config config.yml sync --album family
-bin/icloudAlbums2Immich --config config.yml serve
+docker compose up -d --no-build --pull always
 ```
+
+## Add more albums
+
+Put one entry per public link under `albums` in `config.yml`. You can mix both link formats.
+
+```yaml
+albums:
+  - id: family
+    name: Family
+    url: "https://www.icloud.com/sharedalbum/#REPLACE_WITH_FAMILY_TOKEN"
+    mode: keep
+  - id: trips
+    name: Trips
+    url: "https://photos.icloud.com/shared/album/REPLACE_WITH_TRIPS_TOKEN"
+    mode: mirror
+```
+
+Set each `id` once and keep it stable. The configured `name` becomes the Immich album name with the `[iCloud]` prefix. Change `name` to rename the existing album on the next sync. Restart the service after editing configuration with `docker compose restart icloud-albums`.
+
+- **keep**, the default, retains memberships for photos and videos that disappear from the source.
+- **mirror** waits for two complete reads before detaching a vanished membership created by the sync. Manually added memberships and the underlying Immich library assets are preserved. Private, expired, or incomplete source reads block detachment.
+
+### Configure with environment variables
+
+Set `ALBUMS_JSON` to a JSON array with the same `id`, `name`, `url`, and optional `mode` fields. In Compose, add `ALBUMS_JSON: ${ALBUMS_JSON}` under the service’s `environment` section if you use this method. A value in `.env` must be forwarded to the container through Compose. When set, it replaces the entire YAML album list.
 
 | YAML key | Environment override | Default |
 | --- | --- | --- |
 | `immich_url` | `IMMICH_URL` | Required |
 | `data_dir` | `DATA_DIR` | `/data` |
 | `port` | `PORT` | `8080` |
-| `sync_interval` | `SYNC_INTERVAL` | `1h`, or use `0` to disable |
+| `sync_interval` | `SYNC_INTERVAL` | `1h` |
 | `public_origin` | `PUBLIC_ORIGIN` | Origin derived from the request |
-| `albums` | `ALBUMS_JSON` | Required list of album objects |
+| `albums` | `ALBUMS_JSON` | Required list |
 
-Set `DATA_DIR` to a writable directory for a local run. Keep your full links and API key out of version control. Each album needs an `id`, `name`, and `url`. If you set `ALBUMS_JSON`, its array replaces the YAML album list.
+Keep API keys and full album links out of version control. The sample files use placeholders. Local `.env`, `config.yml`, and `compose.yml` are Git-ignored.
 
-The default `keep` mode retains vanished items. In `mirror`, two complete sync observations of an absent item permit detaching only the membership the tool added. Failed or incomplete source reads block detachment. Immich library assets and manually added memberships remain in place. Updates attach the replacement before retiring the old membership.
+## Run from the command line
 
-## Dashboard and Docker
+```sh
+make build
+export DATA_DIR="$PWD/data"
+bin/icloudAlbums2Immich --config config.yml sync --dry-run
+bin/icloudAlbums2Immich --config config.yml sync --album family
+bin/icloudAlbums2Immich --config config.yml serve
+```
 
-Serve the dashboard behind your authenticated HTTPS reverse proxy. Set `public_origin` to the external origin, without a trailing slash. The browser sends same-origin POSTs for Preview and Sync Now. Preview reads both systems without writing state or applying changes.
-
-Copy `compose.example.yml` to `compose.yml` and configure your existing proxy network name through `PROXY_NETWORK`, which defaults to `proxy`. Set the proxy upstream to `icloud-albums:8080`. The example publishes no host port. The additional network gives the service outbound access.
-
-The Docker image runs as UID and GID 65532 on Linux amd64 and arm64. Use a named volume for `/data`. If you use a bind mount, make it writable by UID 65532. The Compose example points at the planned v0.1.0 release image. For development, run `make image` and set its image to `icloudalbums2immich:dev`.
+Export `IMMICH_API_KEY` before running the binary directly. Docker Compose loads the value from `.env` and forwards it to the container. Preview leaves Immich and sync state untouched.
 
 ## Verification and release
 
-Run `make check` for local fixture checks. These need no iCloud access or service credentials. The live Apple workflow runs on GitHub-hosted workers and uses the `live-acceptance` environment. Add `ICLOUD_CLASSIC_ALBUM_URL` and `ICLOUD_CLOUDKIT_ALBUM_URL` as environment secrets. Test albums should include a regular still, a standalone movie, and a Live Photo. The workflow tests each configured URL and reports which resource roles were downloadable.
+`make check` runs local fixture tests, which need no iCloud access. GitHub CI also runs both scratch images. The live workflow downloads sample media, syncs it against a disposable Immich v3.4.2, and checks repeat sync and mirror detachment.
 
-The release checklist is in [the configuration and release spec](specs/003-configuration-and-release.md). Immich v3.4.2 is the acceptance target.
+Set the unlisted test links as environment secrets in GitHub’s `live-acceptance` environment. Use `ICLOUD_CLASSIC_ALBUM_URL` for a classic link and `ICLOUD_CLOUDKIT_ALBUM_URL` for an upgraded link. Include a still photo, a standalone movie, and a Live Photo in each controlled album. Once the workflow is on the default branch, you can run **Live Apple album checks** manually from the Actions tab.
+
+The classic link has passed live acceptance for a photo and a standalone movie. CloudKit and Live Photo pairing have fixture coverage. Live CloudKit acceptance and Live Photo playback are required before publishing v1.0.0. See the [release checklist](specs/003-configuration-and-release.md).
