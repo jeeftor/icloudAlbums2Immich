@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: make check
+
+  scratch:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      IMMICH_URL: http://immich.invalid
+      IMMICH_API_KEY: fixture
+      SYNC_INTERVAL: '0'
+      ALBUMS_JSON: '[{"id":"smoke","name":"Container smoke","url":"https://www.icloud.com/sharedalbum/#B0123456789abc"}]'
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build and verify non-root scratch image
+        run: |
+          docker build --platform linux/${{ matrix.arch }} --tag icloud-sync:smoke .
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Config.User}}' icloud-sync:smoke)" = "linux/${{ matrix.arch }} 65532:65532"
+          docker run --rm icloud-sync:smoke --version
+      - name: Check HTTPS, fresh-volume writes, and restart
+        run: |
+          set -eu
+          cleanup() {
+            docker rm -f icloud-sync-smoke >/dev/null 2>&1 || true
+            docker volume rm icloud-sync-data >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker volume create icloud-sync-data
+          if output=$(docker run --rm --mount source=icloud-sync-data,target=/data \
+              -e IMMICH_URL -e IMMICH_API_KEY -e SYNC_INTERVAL -e ALBUMS_JSON \
+              icloud-sync:smoke sync 2>&1); then
+            echo "Expected the synthetic album token to be rejected"
+            exit 1
+          fi
+          printf '%s\n' "$output"
+          printf '%s\n' "$output" | grep -E 'read iCloud album: (Apple returned HTTP [45][0-9]{2}|incomplete Shared Streams inventory)'
+          docker run --detach --name icloud-sync-smoke --publish 127.0.0.1:18080:8080 \
+            --mount source=icloud-sync-data,target=/data \
+            -e IMMICH_URL -e IMMICH_API_KEY -e SYNC_INTERVAL -e ALBUMS_JSON icloud-sync:smoke
+          curl --retry 10 --retry-delay 1 --retry-connrefused --fail --silent http://127.0.0.1:18080/ \
+            | grep 'read iCloud album'
+          docker restart icloud-sync-smoke
+          curl --retry 10 --retry-delay 1 --retry-connrefused --fail --silent http://127.0.0.1:18080/ \
+            | grep 'read iCloud album'

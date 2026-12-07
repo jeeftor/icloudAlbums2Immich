@@ -26,6 +26,7 @@ type cloudPage struct {
 	Records      []cloudRecord
 	Continuation string `json:"continuationMarker"`
 	Error        string `json:"serverErrorCode"`
+	More         bool   `json:"moreComing"`
 }
 
 type cloudAccess struct {
@@ -76,8 +77,9 @@ func (c Client) cloudKit(ctx context.Context, token string) (Snapshot, error) {
 func (c Client) cloudQuery(ctx context.Context, access cloudAccess, query url.Values) ([]cloudRecord, error) {
 	query = cloneQuery(query)
 	query.Set("getCurrentSyncToken", "true")
+	const pageSize = 100
 	body := map[string]any{
-		"zoneID": access.Zone, "resultsLimit": 100,
+		"zoneID": access.Zone, "resultsLimit": pageSize,
 		"query": map[string]any{
 			"recordType": "CPLAssetAndMasterByAssetDateWithoutHiddenOrDeleted",
 			"filterBy":   []map[string]any{{"fieldName": "direction", "comparator": "EQUALS", "fieldValue": map[string]string{"value": "DESCENDING", "type": "STRING"}}},
@@ -99,6 +101,9 @@ func (c Client) cloudQuery(ctx context.Context, access cloudAccess, query url.Va
 		}
 		records = append(records, page.Records...)
 		if page.Continuation == "" {
+			if page.More || (pageNumber == 0 && len(page.Records) >= pageSize) {
+				return nil, errQueryUnavailable
+			}
 			return records, nil
 		}
 		if seen[page.Continuation] {
@@ -180,10 +185,12 @@ func (r cloudRecord) removed() bool {
 // cloudInventory resolves the final form of each asset and its master.
 func cloudInventory(records []cloudRecord) (Snapshot, error) {
 	current := make(map[string]cloudRecord)
+	foundAsset := false
 	for _, record := range records {
 		if record.Error != "" || record.Name == "" {
 			return nil, errors.New("invalid CloudKit record")
 		}
+		foundAsset = foundAsset || record.Type == "CPLAsset"
 		if record.removed() {
 			delete(current, record.Name)
 			continue
@@ -213,13 +220,12 @@ func cloudInventory(records []cloudRecord) (Snapshot, error) {
 	}
 	if len(items) == 0 && masters > 0 {
 		// A zone can retain masters after tombstoning its last asset.
-		foundAsset := false
-		for _, record := range records {
-			foundAsset = foundAsset || record.Type == "CPLAsset"
-		}
 		if !foundAsset {
 			return nil, errors.New("CloudKit returned masters without an asset inventory")
 		}
+	}
+	if len(items) == 0 && len(current) > 0 && masters == 0 {
+		return nil, errors.New("CloudKit returned records without a recognizable asset inventory")
 	}
 	return items, nil
 }
@@ -227,7 +233,7 @@ func cloudInventory(records []cloudRecord) (Snapshot, error) {
 // cloudItem chooses compatible still and motion renditions from one asset.
 func cloudItem(asset, master cloudRecord) (Item, error) {
 	itemType := cloudField[string](master, "itemType")
-	video := isVideo(itemType)
+	video := isVideo(itemType) || isVideo(cloudField[string](master, "resOriginalFileType"))
 	base := cloudField[string](master, "filenameEnc")
 	if decoded, err := base64.StdEncoding.DecodeString(base); err == nil && len(decoded) > 0 {
 		base = string(decoded)

@@ -6,6 +6,7 @@ on:
     branches: [feature/initial-sync]
     paths:
       - internal/icloud/**
+      - internal/syncapp/**
       - .github/workflows/live-acceptance.yml
 
 permissions:
@@ -15,7 +16,7 @@ jobs:
   apple:
     runs-on: ubuntu-latest
     environment: live-acceptance
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -31,3 +32,54 @@ jobs:
             exit 1
           fi
           go test -v ./internal/icloud -run '^TestLivePublicAlbums$'
+      - name: Start disposable Immich v3.4.2
+        run: |
+          mkdir -p "$RUNNER_TEMP/immich"
+          cd "$RUNNER_TEMP/immich"
+          curl --fail --silent --show-error --location \
+            https://github.com/immich-app/immich/releases/download/v3.4.2/docker-compose.yml \
+            --output docker-compose.yml
+          cat > .env <<'CONFIG'
+          IMMICH_VERSION=v3.4.2
+          UPLOAD_LOCATION=./upload
+          DB_DATA_LOCATION=./postgres
+          DB_PASSWORD=acceptancefixture
+          DB_USERNAME=postgres
+          DB_DATABASE_NAME=immich
+          IMMICH_TELEMETRY_INCLUDE=none
+          CONFIG
+          docker compose up -d --wait --wait-timeout 300 immich-server
+      - name: Create disposable Immich account and key
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import secrets
+          import urllib.request
+
+          base = "http://127.0.0.1:2283"
+
+          def post(path, body, headers=None):
+              request = urllib.request.Request(
+                  base + "/api" + path,
+                  json.dumps(body).encode(),
+                  {"Content-Type": "application/json", **(headers or {})},
+              )
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  return json.load(response)
+
+          account = {"email": "acceptance@example.org", "password": secrets.token_hex(16)}
+          post("/auth/admin-sign-up", {**account, "name": "Acceptance"})
+          token = post("/auth/login", account)["accessToken"]
+          key = post("/api-keys", {"name": "Acceptance", "permissions": ["all"]},
+                     {"Authorization": "Bearer " + token})["secret"]
+          print("::add-mask::" + key)
+          with open(os.environ["GITHUB_ENV"], "a") as env_file:
+              env_file.write("TEST_IMMICH_URL=" + base + "\n")
+              env_file.write("TEST_IMMICH_API_KEY=" + key + "\n")
+          PY
+      - name: Verify sync against Immich
+        env:
+          ICLOUD_CLASSIC_ALBUM_URL: ${{ secrets.ICLOUD_CLASSIC_ALBUM_URL }}
+          ICLOUD_CLOUDKIT_ALBUM_URL: ${{ secrets.ICLOUD_CLOUDKIT_ALBUM_URL }}
+        run: go test -v ./internal/syncapp -run '^TestLiveImmich$'

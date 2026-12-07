@@ -142,6 +142,36 @@ func TestSourceCompleteness(t *testing.T) {
 	}
 }
 
+// TestCloudZoneFallback verifies a full terminal zone read and tombstones.
+func TestCloudZoneFallback(t *testing.T) {
+	pages := 0
+	client := Client{HTTP: &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "resolve"):
+			return answer(200, resolution)
+		case strings.HasSuffix(r.URL.Path, "records/query"):
+			return answer(400, `{}`)
+		case strings.HasSuffix(r.URL.Path, "changes/zone"):
+			pages++
+			if pages == 1 {
+				return answer(200, `{"zones":[{"records":[`+master+`,`+record+`],"moreComing":true,"syncToken":"first"}]}`)
+			}
+			var body struct{ Zones []struct{ SyncToken string } }
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Zones) != 1 || body.Zones[0].SyncToken != "first" {
+				t.Fatal("zone change request omitted its sync token")
+			}
+			return answer(200, `{"zones":[{"records":[{"recordName":"asset","deleted":true}],"moreComing":false}]}`)
+		default:
+			t.Fatal("unexpected Apple request")
+			return nil, nil
+		}
+	})}}
+	s, err := client.Read(t.Context(), cloudLink)
+	if err != nil || s == nil || len(s) != 0 || pages != 2 {
+		t.Fatalf("expected complete empty zone after tombstone: %v", err)
+	}
+}
+
 // TestLivePublicAlbums checks configured controlled links without logging URLs or media.
 func TestLivePublicAlbums(t *testing.T) {
 	for _, test := range []struct{ Secret, Format string }{

@@ -1,0 +1,20 @@
+services:
+  icloud-albums:
+    image: ghcr.io/jeeftor/icloudalbums2immich:v0.1.0
+    restart: unless-stopped
+    command: [serve, --config, /config.yml]
+    environment:
+      IMMICH_API_KEY: ${IMMICH_API_KEY:?Set IMMICH_API_KEY}
+    volumes:
+      - ./config.yml:/config.yml:ro
+      - sync-data:/data
+    networks: [proxy, egress]
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-proxy}
+  egress: {}
+
+volumes:
+  sync-data: {}

@@ -1,0 +1,10 @@
+immich_url: https://immich.example.org
+public_origin: https://icloud-sync.example.org
+port: 8080
+data_dir: /data
+sync_interval: 1h
+albums:
+  - id: family
+    name: Family
+    url: https://www.icloud.com/sharedalbum/#REPLACE_WITH_LINK
+    mode: keep

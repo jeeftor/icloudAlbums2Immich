@@ -1,0 +1,341 @@
+package syncapp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jeeftor/icloudAlbums2Immich/internal/icloud"
+)
+
+type albumSource interface {
+	Read(context.Context, string) (icloud.Snapshot, error)
+}
+
+// Engine coordinates one-way reconciliation and owns the in-process worker slot.
+type Engine struct {
+	cfg    Config
+	log    *slog.Logger
+	apple  *http.Client
+	source albumSource
+	remote immich
+	mu     sync.Mutex
+}
+
+// NewEngine prepares independently scoped Apple and Immich HTTP clients.
+func NewEngine(cfg Config, logger *slog.Logger) *Engine {
+	apple := &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if len(via) >= 5 || !icloud.AppleURL(r.URL.String()) {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
+	appleMetadata := *apple
+	appleMetadata.Timeout = time.Minute
+	server := &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	base := strings.TrimRight(cfg.ImmichURL, "/")
+	if !strings.HasSuffix(base, "/api") {
+		base += "/api"
+	}
+	return &Engine{cfg: cfg, log: logger, apple: apple, source: icloud.Client{HTTP: &appleMetadata}, remote: immich{http: server, base: base, key: cfg.APIKey}}
+}
+
+// Run selects an album or all albums and processes them in the worker slot.
+func (e *Engine) Run(ctx context.Context, albumID string, preview bool) ([]Result, error) {
+	if !e.mu.TryLock() {
+		return nil, errBusy
+	}
+	defer e.mu.Unlock()
+	return e.run(ctx, albumID, preview)
+}
+
+// run executes under the worker slot and acquires the state directory writer lock.
+func (e *Engine) run(ctx context.Context, albumID string, preview bool) ([]Result, error) {
+	var albums []Album
+	for _, a := range e.cfg.Albums {
+		if albumID == "" || a.ID == albumID {
+			albums = append(albums, a)
+		}
+	}
+	if len(albums) == 0 {
+		return nil, fmt.Errorf("unknown album %q", albumID)
+	}
+	if !preview {
+		lock, err := lockSync(e.cfg.DataDir)
+		if err != nil {
+			return nil, err
+		}
+		defer lock.Close()
+		if err := clearTransfers(filepath.Join(e.cfg.DataDir, "transfers")); err != nil {
+			return nil, err
+		}
+	}
+	store, err := openState(ctx, e.cfg.DataDir, preview)
+	if err != nil {
+		return nil, err
+	}
+	defer store.close()
+	var results []Result
+	var failures error
+	for _, a := range albums {
+		if err := ctx.Err(); err != nil {
+			return results, errors.Join(failures, err)
+		}
+		r := Result{AlbumID: a.ID, Started: time.Now().UTC()}
+		if err := e.reconcile(ctx, store, a, preview, &r); err != nil {
+			r.Error = err.Error()
+			failures = errors.Join(failures, fmt.Errorf("album %s: %w", a.ID, err))
+		}
+		r.Finished = time.Now().UTC()
+		results = append(results, r)
+		if !preview {
+			recordContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			err := store.record(recordContext, r)
+			cancel()
+			if err != nil {
+				failures = errors.Join(failures, err)
+			}
+		}
+	}
+	return results, failures
+}
+
+// clearTransfers removes this application's interrupted temporary downloads.
+func clearTransfers(dir string) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "transfer-") && entry.Type().IsRegular() {
+			if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// itemFingerprint groups the chosen renditions without signed download URLs.
+func itemFingerprint(i icloud.Item) string { return (icloud.Snapshot{i}).Hash() }
+
+// reconcile checkpoints a validated public inventory before repairing memberships.
+func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, preview bool, r *Result) error {
+	state, err := store.load(ctx, a.ID)
+	if err != nil {
+		return err
+	}
+	items, err := e.source.Read(ctx, a.URL)
+	if err != nil {
+		return fmt.Errorf("read iCloud album: %w", err)
+	}
+	present := make(map[string]bool)
+	for _, i := range items {
+		present[i.ID] = true
+		switch {
+		case i.Video:
+			r.Videos++
+		case i.Live:
+			r.LivePhotos++
+			if i.Motion == nil {
+				r.MissingMotion++
+			}
+		default:
+			r.Photos++
+		}
+	}
+	if r.MissingMotion > 0 {
+		r.Warnings = append(r.Warnings, fmt.Sprintf("Apple supplied only the still for %d Live Photos", r.MissingMotion))
+	}
+	state.Hash = items.Hash()
+	for id, entry := range state.Items {
+		switch {
+		case present[id] || a.Mode == "keep":
+			entry.Absent = 0
+		default:
+			entry.Absent = min(entry.Absent+1, 2)
+		}
+		state.Items[id] = entry
+	}
+	if !preview {
+		if err := store.save(ctx, a.ID, state); err != nil {
+			return err
+		}
+	}
+	format, _, _ := icloud.ParseLink(a.URL)
+	marker := "icloudAlbums2Immich:" + a.ID
+	description := "Synced from an iCloud Shared Album (" + format + ").\n" + marker
+	name := "[iCloud] " + a.Name
+	album, err := e.remote.findAlbum(ctx, state.RemoteID, marker)
+	if err != nil {
+		return fmt.Errorf("find Immich album: %w", err)
+	}
+	if album.ID != state.RemoteID {
+		state.Owned = make(map[string]bool)
+		state.RemoteID = album.ID
+	}
+	members, err := e.remote.members(ctx, album.ID)
+	if err != nil {
+		return fmt.Errorf("read Immich membership: %w", err)
+	}
+	if preview {
+		previewChanges(items, state, members, r)
+		return nil
+	}
+	if album.ID == "" || album.AlbumName != name {
+		album, err = e.remote.writeAlbum(ctx, album.ID, name, description)
+		if err != nil {
+			return fmt.Errorf("write managed Immich album: %w", err)
+		}
+	}
+	state.RemoteID = album.ID
+	if err := store.save(ctx, a.ID, state); err != nil {
+		return err
+	}
+	var failures error
+	for _, i := range items {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(failures, err)
+		}
+		if err := e.reconcileItem(ctx, store, a, state, members, i, r); err != nil {
+			failures = errors.Join(failures, err)
+			r.Warnings = append(r.Warnings, err.Error())
+		}
+	}
+	if failures != nil {
+		return fmt.Errorf("one or more items could not be reconciled")
+	}
+	for id, entry := range state.Items {
+		if entry.Absent >= 2 {
+			delete(state.Items, id)
+			delete(state.Pending, id)
+		}
+	}
+	for id := range state.Pending {
+		if !present[id] {
+			delete(state.Pending, id)
+		}
+	}
+	if err := store.save(ctx, a.ID, state); err != nil {
+		return err
+	}
+	for _, id := range unreferenced(state) {
+		if members[id] {
+			detached, err := e.remote.membership(ctx, album.ID, id, false)
+			if err != nil {
+				return fmt.Errorf("detach managed membership: %w", err)
+			}
+			if detached {
+				r.Detached++
+			}
+		}
+		delete(state.Owned, id)
+		if err := store.save(ctx, a.ID, state); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// reconcileItem uploads or reuses an item before retiring its old membership.
+func (e *Engine) reconcileItem(ctx context.Context, store stateStore, a Album, state albumState, members map[string]bool, i icloud.Item, r *Result) error {
+	prior := state.Items[i.ID]
+	wanted := itemFingerprint(i)
+	next := prior
+	beforeUploads := r.Uploaded
+	if prior.Fingerprint != wanted || prior.AssetID == "" {
+		next = state.Pending[i.ID]
+	}
+	if next.AssetID != "" && next.Fingerprint == wanted && !members[next.AssetID] {
+		existing, err := e.remote.asset(ctx, next.AssetID)
+		if missingAsset(err) {
+			next.AssetID = ""
+		} else if err != nil {
+			return err
+		} else {
+			kind := "IMAGE"
+			if i.Video {
+				kind = "VIDEO"
+			}
+			if err := compatible(existing, kind, next.MotionID, !i.Video && !i.Live); err != nil {
+				return err
+			}
+		}
+	}
+	if next.AssetID == "" || next.Fingerprint != wanted {
+		var err error
+		next, err = e.importItem(ctx, store, a, state, i, next, r)
+		if err != nil {
+			return err
+		}
+		state.Pending[i.ID] = next
+		if err := store.save(ctx, a.ID, state); err != nil {
+			return err
+		}
+	}
+	if r.Uploaded == beforeUploads {
+		r.Reused++
+	}
+	if !members[next.AssetID] {
+		attached, err := e.remote.membership(ctx, state.RemoteID, next.AssetID, true)
+		if err != nil {
+			return fmt.Errorf("attach managed membership: %w", err)
+		}
+		members[next.AssetID] = true
+		if attached {
+			state.Owned[next.AssetID] = true
+			r.Attached++
+		}
+	}
+	state.Items[i.ID] = next
+	delete(state.Pending, i.ID)
+	return store.save(ctx, a.ID, state)
+}
+
+// missingAsset recognizes statuses returned by the asset read for a missing ID.
+func missingAsset(err error) bool { return errors.Is(err, statusError(404)) }
+
+// previewChanges estimates work without downloading or applying changes.
+func previewChanges(items icloud.Snapshot, state albumState, members map[string]bool, r *Result) {
+	for _, i := range items {
+		prior := state.Items[i.ID]
+		if prior.Fingerprint != itemFingerprint(i) || prior.AssetID == "" || !members[prior.AssetID] {
+			r.Planned++
+		}
+	}
+	for id, entry := range state.Items {
+		if entry.Absent >= 2 {
+			delete(state.Items, id)
+		}
+	}
+	for _, id := range unreferenced(state) {
+		if members[id] {
+			r.Detached++
+		}
+	}
+}
+
+// unreferenced returns only tool-owned memberships without any retained source entry.
+func unreferenced(state albumState) []string {
+	referenced := make(map[string]bool)
+	for _, item := range state.Items {
+		referenced[item.AssetID] = true
+	}
+	var ids []string
+	for id := range state.Owned {
+		if !referenced[id] {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
