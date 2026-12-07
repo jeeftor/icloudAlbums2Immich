@@ -2,6 +2,10 @@
 
 Automatically copy public iCloud Shared Albums into Immich. Import photos and standalone videos, link Live Photo motion when Apple provides it, and choose whether to keep or detach photos that disappear from the source. Manage syncs from a browser dashboard or the command line.
 
+![Dashboard showing two example albums, their media counts, and the Preview and Sync Now buttons](docs/images/dashboard.png)
+
+*The dashboard shows example albums and simulated sync history.*
+
 ## Docker quick start
 
 You need Docker with the Compose plugin, a running Immich instance, and an authenticated HTTPS reverse proxy on a Docker network. Use a public iCloud Shared Album link that opens in a private browser window without an Apple sign-in.
@@ -29,6 +33,8 @@ You need Docker with the Compose plugin, a running Immich instance, and an authe
    ```
 
    On first startup the app creates `config/config.yml` from defaults and the environment. Open your dashboard URL and go to **Configuration → Add album**. Then use **Preview** on the dashboard to see the proposed changes and **Sync Now** to apply them. Scheduled syncs run hourly by default. Set the interval to `0` to disable automatic runs.
+
+   ![Add album form with fields for the name, public iCloud album link, and sync mode](docs/images/add-album.png)
 
 The named `sync-data` volume keeps SQLite state across container restarts and upgrades. You can use a per-service bind mount such as `${CONFIG_DIR}/icloud-albums:/config` in a shared Compose stack. The config directory and the named state volume have distinct paths.
 
