@@ -11,6 +11,8 @@ jobs:
   acceptance:
     if: github.repository == 'jeeftor/icloudAlbums2Immich'
     uses: ./.github/workflows/live-acceptance.yml
+    # The called job needs this to resolve its environment secrets (actions/runner#4453).
+    secrets: inherit
 
   image:
     needs: acceptance
