@@ -302,6 +302,9 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 			return errors.Join(failures, err)
 		}
 		if err := e.reconcileItem(ctx, store, a, state, members, reusable, i, r); err != nil {
+			if errors.Is(err, icloud.ErrThrottled) {
+				return err
+			}
 			failures = errors.Join(failures, err)
 			r.Warnings = append(r.Warnings, err.Error())
 		}

@@ -286,6 +286,33 @@ func TestLivePhotoResume(t *testing.T) {
 	}
 }
 
+// TestAppleDownloadThrottling verifies that a partial sync resumes without downloading completed items.
+func TestAppleDownloadThrottling(t *testing.T) {
+	e, source, immich := newFixture(t, "mirror")
+	source.items = icloud.Snapshot{photo("one", "one.jpg"), photo("two", "two.jpg"), photo("three", "three.jpg")}
+	var downloads []string
+	throttle := true
+	e.apple.Transport = fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		downloads = append(downloads, r.URL.Path)
+		status := http.StatusOK
+		if throttle && r.URL.Path == "/two.jpg" {
+			status = 509
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(r.URL.Path))}, nil
+	})
+	result, err := e.Run(t.Context(), "test", false)
+	if !errors.Is(err, icloud.ErrThrottled) || !slices.Equal(downloads, []string{"/one.jpg", "/two.jpg"}) ||
+		len(result) != 1 || result[0].Uploaded != 1 || result[0].Detached != 0 || len(immich.members) != 1 {
+		t.Fatalf("partial sync lost progress or continued past throttling: downloads=%v result=%+v err=%v", downloads, result, err)
+	}
+	throttle, downloads = false, nil
+	result, err = e.Run(t.Context(), "test", false)
+	if err != nil || len(result) != 1 || result[0].Reused != 1 || len(immich.members) != 3 ||
+		!slices.Equal(downloads, []string{"/two.jpg", "/three.jpg"}) {
+		t.Fatalf("sync did not resume: downloads=%v result=%+v err=%v", downloads, result, err)
+	}
+}
+
 // TestDuplicateLinkPreserved checks that a checksum match with another link is reported.
 func TestDuplicateLinkPreserved(t *testing.T) {
 	e, s, f := newFixture(t, "keep")
@@ -337,6 +364,14 @@ func TestDashboardActions(t *testing.T) {
 	if len(f.events) != 0 {
 		t.Fatal("dashboard preview mutated Immich")
 	}
+	s.err = errors.New("Apple returned HTTP 509")
+	if w := action("POST", "/preview", e.cfg.PublicOrigin); w.Code != 200 ||
+		!strings.Contains(w.Body.String(), "HTTP 509") ||
+		!strings.Contains(w.Body.String(), "Counts and planned changes unavailable") ||
+		strings.Contains(w.Body.String(), "0 to upload or attach") {
+		t.Fatalf("failed preview did not distinguish missing counts: %d", w.Code)
+	}
+	s.err = nil
 	if code := action("POST", "/sync", e.cfg.PublicOrigin).Code; code != 303 {
 		t.Fatalf("sync: %d", code)
 	}
