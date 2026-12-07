@@ -29,6 +29,9 @@ func command(logger *slog.Logger) *cobra.Command {
 			logger.Info("album result", "album", r.AlbumID, "preview", preview, "photos", r.Photos, "videos", r.Videos,
 				"live_photos", r.LivePhotos, "missing_motion", r.MissingMotion, "uploaded", r.Uploaded, "reused", r.Reused,
 				"attached", r.Attached, "detached", r.Detached, "planned", r.Planned, "error", r.Error)
+			if rename := r.AlbumRename; rename != nil {
+				logger.Info("planned Immich album rename", "album", r.AlbumID, "from", rename.From, "to", rename.To)
+			}
 			for _, warning := range r.Warnings {
 				logger.Warn(warning, "album", r.AlbumID)
 			}

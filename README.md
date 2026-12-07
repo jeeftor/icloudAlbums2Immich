@@ -16,7 +16,7 @@ You need Docker with the Compose plugin, a running Immich instance, and an authe
    mkdir -p config
    ```
 
-2. In `.env`, set `IMMICH_URL` to an address reachable from the container, `PUBLIC_ORIGIN` to your dashboard’s exact HTTPS origin, and `IMMICH_API_KEY` to your Immich API key. The key needs `album.read`, `album.create`, `album.update`, `albumAsset.create`, `albumAsset.delete`, `asset.read`, `asset.upload`, and `asset.update` permissions.
+2. In `.env`, set `IMMICH_URL` to an address reachable from the container, `PUBLIC_ORIGIN` to your dashboard’s exact HTTPS origin, and `IMMICH_API_KEY` to your Immich API key. The key needs `album.read`, `album.create`, `album.update`, `albumAsset.create`, `albumAsset.delete`, `asset.read`, and `asset.upload` permissions.
 
 3. In `.env`, set `PROXY_NETWORK` to the Docker network your reverse proxy already joins. Configure the proxy to forward your dashboard hostname to `http://icloud-albums:8080` and enforce authentication. Compose publishes no host port.
 
@@ -38,7 +38,7 @@ Copy your existing `config.yml` to `config/config.yml`, preserve the album IDs, 
 
 ### Use a published image
 
-To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.2.0` in `.env`, then pull and start it.
+To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.3.0` in `.env`, then pull and start it.
 
 ```sh
 docker compose up -d --no-build --pull always
@@ -60,7 +60,7 @@ albums:
     mode: mirror
 ```
 
-The editor assigns IDs to new albums. Keep each `id` stable when renaming an existing album. In **Configuration**, set the album name prefix or leave it blank to use the name by itself. The default is `[iCloud]`. Changes to the name or prefix rename the existing Immich album on its next sync. A replacement public link with a different source gets a new ID. Removing an entry from Configuration stops future syncs and preserves the previous Immich album, media, and history.
+The editor assigns IDs to new albums. Keep each `id` stable when renaming an existing album. In **Configuration**, set the album name prefix or leave it blank to use the name by itself. The default is `[iCloud]`. Changes to the name or prefix rename the existing Immich album on its next sync. Preview shows the current and proposed names even when the media stays the same. A replacement public link with a different source gets a new ID. Removing an entry from Configuration stops future syncs and preserves the previous Immich album, media, and history.
 
 - **keep**, the default, retains memberships for photos and videos that disappear from the source.
 - **mirror** waits for two complete reads before detaching a vanished membership created by the sync. Manually added memberships and the underlying Immich library assets are preserved. Private, expired, or incomplete source reads block detachment.
@@ -103,7 +103,7 @@ A missing or blank URL in an update preserves the existing link. The mutation re
 
 ## MCP
 
-Connect your MCP client over Streamable HTTP at your dashboard URL followed by `/mcp`. The tools are `list_albums`, `get_sync_status`, `get_run_history`, and `preview_sync`.
+Connect your MCP client over Streamable HTTP at your dashboard URL followed by `/mcp`. The tools are `list_albums`, `get_sync_status`, `get_run_history`, and `preview_sync`. For a planned rename, `preview_sync` returns `AlbumRename` with the `From` and `To` names.
 
 - For token access, set `MCP_TOKEN` to a separate random token and configure the client to send `Authorization: Bearer <MCP_TOKEN>`.
 - For a LAN-only deployment, leave `MCP_TOKEN` unset and set `MCP_ALLOW_UNAUTHENTICATED=true`. The app accepts private IP and loopback peers. When using a reverse proxy, restrict `/mcp` to your private network at the proxy because the app sees the proxy's address. A configured token always takes precedence.
@@ -120,12 +120,12 @@ bin/icloudAlbums2Immich --config config.yml sync --album family
 bin/icloudAlbums2Immich --config config.yml serve
 ```
 
-Export `IMMICH_API_KEY` before running the binary directly. Docker Compose loads the value from `.env` and forwards it to the container. Preview leaves Immich and sync state untouched.
+Export `IMMICH_API_KEY` before running the binary directly. Docker Compose loads the value from `.env` and forwards it to the container. A dry run reports planned album renames and leaves Immich and sync state untouched.
 
 ## Verification and release
 
-`make check` runs local fixture tests, which need no iCloud access. GitHub CI also runs both scratch images. The live workflow downloads sample media, syncs it against a disposable Immich v3.4.2, and checks repeat sync and mirror detachment.
+`make check` runs local fixture tests, which need no iCloud access. GitHub CI also runs both scratch images. The live workflow syncs sample media against a disposable Immich v3.4.2 using the same API key permissions documented above. It checks repeat sync, rename in place, media playback, and mirror detachment.
 
-Set the unlisted test links as environment secrets in GitHub’s `live-acceptance` environment. Use `ICLOUD_CLASSIC_ALBUM_URL` for a classic link and `ICLOUD_CLOUDKIT_ALBUM_URL` for an upgraded link. Include a still photo, a standalone movie, and a Live Photo in each controlled album. Once the workflow is on the default branch, you can run **Live Apple album checks** manually from the Actions tab.
+Set both unlisted test links as environment secrets in GitHub’s `live-acceptance` environment. Use `ICLOUD_CLASSIC_ALBUM_URL` for a classic link and `ICLOUD_CLOUDKIT_ALBUM_URL` for an upgraded link. Include a standalone movie in both albums, a still photo in the Classic album, and a Live Photo whose still and motion are available from the CloudKit album. Run **Live Apple album checks** manually from the Actions tab to test a branch.
 
-The controlled classic album exposed a photo and a standalone movie. The controlled CloudKit album exposed a standalone movie and a Live Photo with separate still and motion resources. Both formats passed upload, repeat sync, and mirror detachment against Immich v3.4.2. The live workflow also checks playback in Immich’s web viewer when a test album exposes motion. See the [release checklist](specs/003-configuration-and-release.md).
+The controlled Classic album exposed a photo and a standalone movie. The controlled CloudKit album exposed a standalone movie and a Live Photo with separate still and motion resources. The tagged image build requires both album formats and decoded Live Photo frames in the Immich web viewer. See the [release checklist](specs/003-configuration-and-release.md).

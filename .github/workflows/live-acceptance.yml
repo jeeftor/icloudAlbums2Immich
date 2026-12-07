@@ -2,13 +2,7 @@ name: Live Apple album checks
 
 on:
   workflow_dispatch:
-  push:
-    branches: [feature/initial-sync]
-    paths:
-      - internal/icloud/**
-      - internal/syncapp/**
-      - .github/scripts/verify-live-playback.cjs
-      - .github/workflows/live-acceptance.yml
+  workflow_call:
 
 permissions:
   contents: read
@@ -28,8 +22,8 @@ jobs:
           ICLOUD_CLASSIC_ALBUM_URL: ${{ secrets.ICLOUD_CLASSIC_ALBUM_URL }}
           ICLOUD_CLOUDKIT_ALBUM_URL: ${{ secrets.ICLOUD_CLOUDKIT_ALBUM_URL }}
         run: |
-          if [ -z "$ICLOUD_CLASSIC_ALBUM_URL" ] && [ -z "$ICLOUD_CLOUDKIT_ALBUM_URL" ]; then
-            echo "Configure at least one album secret in the live-acceptance environment."
+          if [ -z "$ICLOUD_CLASSIC_ALBUM_URL" ] || [ -z "$ICLOUD_CLOUDKIT_ALBUM_URL" ]; then
+            echo "Configure both album secrets in the live-acceptance environment."
             exit 1
           fi
           go test -count=1 -v ./internal/icloud -run '^TestLivePublicAlbums$'
@@ -81,7 +75,11 @@ jobs:
           account = {"email": "acceptance@example.org", "password": secrets.token_hex(16)}
           post("/auth/admin-sign-up", {**account, "name": "Acceptance"})
           token = post("/auth/login", account)["accessToken"]
-          key = post("/api-keys", {"name": "Acceptance", "permissions": ["all"]},
+          permissions = [
+              "album.read", "album.create", "album.update", "albumAsset.create",
+              "albumAsset.delete", "asset.read", "asset.upload",
+          ]
+          key = post("/api-keys", {"name": "Acceptance", "permissions": permissions},
                      {"Authorization": "Bearer " + token})["secret"]
           print("::add-mask::" + key)
           print("::add-mask::" + account["password"])
@@ -90,19 +88,19 @@ jobs:
               env_file.write("TEST_IMMICH_API_KEY=" + key + "\n")
               env_file.write("TEST_IMMICH_PASSWORD=" + account["password"] + "\n")
           PY
-      - name: Verify sync against Immich
+      - name: Verify sync with the documented Immich API key permissions
         env:
           ICLOUD_CLASSIC_ALBUM_URL: ${{ secrets.ICLOUD_CLASSIC_ALBUM_URL }}
           ICLOUD_CLOUDKIT_ALBUM_URL: ${{ secrets.ICLOUD_CLOUDKIT_ALBUM_URL }}
-          TEST_IMMICH_LIVE_STILLS: ${{ runner.temp }}/immich-live-stills.txt
+          TEST_IMMICH_PLAYBACK_TARGETS: ${{ runner.temp }}/immich-playback-targets.txt
         run: go test -count=1 -v ./internal/syncapp -run '^TestLiveImmich$'
-      - name: Play imported Live Photos in Immich
+      - name: Verify imported videos and Live Photo playback in Immich
         env:
-          TEST_IMMICH_LIVE_STILLS: ${{ runner.temp }}/immich-live-stills.txt
+          TEST_IMMICH_PLAYBACK_TARGETS: ${{ runner.temp }}/immich-playback-targets.txt
         run: |
-          if [ ! -s "$TEST_IMMICH_LIVE_STILLS" ]; then
-            echo "No Live Photo pairs were available for browser playback."
-            exit 0
+          if ! grep -q '^live ' "$TEST_IMMICH_PLAYBACK_TARGETS"; then
+            echo "The acceptance run must produce a Live Photo for browser playback."
+            exit 1
           fi
           browser_tools="$RUNNER_TEMP/immich-browser"
           npm install --prefix "$browser_tools" --no-save playwright@1.65.2

@@ -2,10 +2,10 @@ package syncapp
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"testing"
 	"time"
@@ -19,9 +19,9 @@ func TestLiveImmich(t *testing.T) {
 	if server == "" || key == "" {
 		t.Skip("disposable Immich server unavailable")
 	}
-	for _, a := range []struct{ ID, Secret string }{
-		{"classic", "ICLOUD_CLASSIC_ALBUM_URL"},
-		{"cloudkit", "ICLOUD_CLOUDKIT_ALBUM_URL"},
+	for _, a := range []struct{ ID, Secret, RequiredStill string }{
+		{"classic", "ICLOUD_CLASSIC_ALBUM_URL", "photo"},
+		{"cloudkit", "ICLOUD_CLOUDKIT_ALBUM_URL", "Live Photo pair"},
 	} {
 		t.Run(a.ID, func(t *testing.T) {
 			link := os.Getenv(a.Secret)
@@ -57,8 +57,8 @@ func TestLiveImmich(t *testing.T) {
 					samples = append(samples, i)
 				}
 			}
-			if len(samples) == 0 {
-				t.Fatal("controlled album is empty")
+			if !roles["video"] || !roles[a.RequiredStill] {
+				t.Fatalf("the controlled album must expose a standalone video and a %s", a.RequiredStill)
 			}
 			source := &fixtureSource{items: samples}
 			e.source = source
@@ -90,6 +90,14 @@ func TestLiveImmich(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			e.cfg.Albums[0].Name += " renamed"
+			renamed := run()
+			albumAfterRename, err := e.remote.findAlbum(ctx, state.RemoteID, "icloudAlbums2Immich:"+a.ID)
+			if err != nil || albumAfterRename.ID != state.RemoteID || albumAfterRename.AlbumName != "[iCloud] "+e.cfg.Albums[0].Name ||
+				renamed.Uploaded != 0 || renamed.Attached != 0 || renamed.Detached != 0 {
+				t.Fatalf("expected an in-place rename with no media changes: %v", err)
+			}
+			playbackTargets := os.Getenv("TEST_IMMICH_PLAYBACK_TARGETS")
 			for _, sample := range samples {
 				ref := state.Items[sample.ID]
 				kind := "IMAGE"
@@ -100,24 +108,19 @@ func TestLiveImmich(t *testing.T) {
 				if err != nil || got.Type != kind {
 					t.Fatalf("sample asset type was not preserved: %v", err)
 				}
-				motionOrVideo := ref.MotionID
 				if sample.Motion != nil && (ref.MotionID == "" || got.LivePhotoVideoID != ref.MotionID) {
 					t.Fatal("motion link missing")
 				}
-				if sample.Video {
-					motionOrVideo = ref.AssetID
-				}
-				if motionOrVideo != "" {
-					if err := e.remote.request(ctx, http.MethodGet, "/assets/"+url.PathEscape(motionOrVideo)+"/video/playback", "", nil, 0, nil); err != nil {
-						t.Fatalf("video playback endpoint: %v", err)
+				if playbackTargets != "" && (sample.Video || sample.Motion != nil) {
+					media := "live"
+					if sample.Video {
+						media = "video"
 					}
-				}
-				if sample.Motion != nil && os.Getenv("TEST_IMMICH_LIVE_STILLS") != "" {
-					file, err := os.OpenFile(os.Getenv("TEST_IMMICH_LIVE_STILLS"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+					file, err := os.OpenFile(playbackTargets, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 					if err != nil {
 						t.Fatal(err)
 					}
-					_, writeErr := io.WriteString(file, ref.AssetID+"\n")
+					_, writeErr := fmt.Fprintln(file, media, ref.AssetID)
 					if err := file.Close(); err != nil {
 						t.Fatal(err)
 					}
@@ -138,7 +141,7 @@ func TestLiveImmich(t *testing.T) {
 			if err != nil || members[ref.AssetID] {
 				t.Fatalf("could not confirm detached membership: %v", err)
 			}
-			t.Logf("verified Immich v3.4.2 upload, repeat sync, and detachment for %d sampled media roles", len(roles))
+			t.Logf("verified Immich v3.4.2 upload, repeat sync, rename, and detachment across %d sampled media roles", len(roles))
 			for role := range roles {
 				t.Logf("Immich sample role: %s", role)
 			}

@@ -42,6 +42,7 @@
     <h2>Preview</h2>
     {{range .Preview}}
     <p><strong>{{.AlbumID}}</strong> · {{.Planned}} to upload or attach · {{.Detached}} to detach</p>
+    {{with .AlbumRename}}<p>Rename Immich album from {{.From}} to {{.To}}</p>{{end}}
     {{if .Error}}<p role="alert" class="error">{{.Error}}</p>{{end}}
     {{range .Warnings}}<p>{{.}}</p>{{end}}
     {{end}}

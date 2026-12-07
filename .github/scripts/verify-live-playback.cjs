@@ -2,7 +2,7 @@ const { readFileSync } = require('node:fs');
 const { chromium } = require('playwright');
 
 async function verifyPlayback() {
-  const ids = readFileSync(process.env.TEST_IMMICH_LIVE_STILLS, 'utf8').trim().split('\n');
+  const targets = readFileSync(process.env.TEST_IMMICH_PLAYBACK_TARGETS, 'utf8').trim().split('\n');
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ baseURL: process.env.TEST_IMMICH_URL, locale: 'en-US' });
@@ -15,7 +15,18 @@ async function verifyPlayback() {
     await context.request.put('/api/users/me/onboarding', onboarded);
     const page = await context.newPage();
 
-    for (const id of ids) {
+    let livePhotos = 0;
+    let videos = 0;
+    for (const target of targets) {
+      const [kind, id] = target.split(' ');
+      if (kind === 'video') {
+        await context.request.get('/api/assets/' + encodeURIComponent(id) + '/video/playback', {
+          headers: { Range: 'bytes=0-0' },
+          failOnStatusCode: true,
+        });
+        videos++;
+        continue;
+      }
       await page.goto('/photos/' + encodeURIComponent(id));
       await page.getByRole('button', { name: 'Play Motion Photo', exact: true }).click({ timeout: 60_000 });
       await page.locator('video').waitFor({ state: 'visible' });
@@ -24,8 +35,10 @@ async function verifyPlayback() {
         return video?.videoWidth > 0 && video.currentTime > 0 &&
           video.getVideoPlaybackQuality().totalVideoFrames > 1;
       }, undefined, { timeout: 60_000 });
+      livePhotos++;
     }
-    console.log(`Verified ${ids.length} imported Live Photo(s) displayed and played decoded frames in Immich.`);
+    console.log(`Verified ${livePhotos} imported Live Photo(s) displayed and played decoded frames in Immich.`);
+    console.log(`Verified the playback endpoint for ${videos} standalone videos.`);
   } finally {
     await browser.close();
   }

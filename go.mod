@@ -2,6 +2,8 @@ module github.com/jeeftor/icloudAlbums2Immich
 
 go 1.26.8
 
+toolchain go1.26.11
+
 require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/spf13/cobra v1.10.2
