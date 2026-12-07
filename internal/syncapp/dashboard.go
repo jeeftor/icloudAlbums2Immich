@@ -106,9 +106,6 @@ func (e *Engine) Serve(ctx context.Context, version string) error {
 	if e.cfg.Interval > 0 {
 		d.next = time.Now().Add(e.cfg.Interval)
 	}
-	if e.cfg.Interval > 0 || e.live != nil {
-		go d.schedule(e.cfg.Interval)
-	}
 	server := &http.Server{
 		Addr: fmt.Sprintf(":%d", e.cfg.Port), Handler: d.handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: time.Minute,
@@ -118,7 +115,10 @@ func (e *Engine) Serve(ctx context.Context, version string) error {
 		defer done()
 		_ = server.Shutdown(shutdown)
 	})
-	e.log.Info("dashboard listening", "port", e.cfg.Port)
+	e.log.Info("dashboard listening", "version", version, "port", e.cfg.Port)
+	if e.cfg.Interval > 0 || e.live != nil {
+		go d.schedule(e.cfg.Interval)
+	}
 	err = server.ListenAndServe()
 	cancel()
 	stop()
