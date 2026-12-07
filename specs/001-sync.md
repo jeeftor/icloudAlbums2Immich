@@ -14,6 +14,10 @@
 - Persist source IDs, source fingerprints, Immich asset and album IDs, membership ownership, run history, and resumable progress in SQLite. Store a SHA-256 hash of each complete album snapshot with items ordered by source ID and short-lived URLs excluded.
 - Use the configured ID as the managed album identity. Name the album `[iCloud] <name>` and put a source note and a stable marker in its description. Recover interrupted creation using the marker. An existing album with the same name alone does not establish identity. Source notes omit bearer-style album tokens.
 - Read current Immich membership on every run, including unchanged snapshots. Repair missing memberships and leave existing asset tags intact.
+- Persist a separate hash of the sorted Immich membership IDs. Compare source entries to Immich through the saved source-to-asset mapping. Neither hash authorizes a removal.
+- When both hashes match the previous observation, skip reconciliation only if the saved mappings cover the complete source, the mapped assets are still members, and no pending updates or removals exist.
+- Use Apple's advertised rendition fingerprints to reuse a verified asset before downloading. Match the primary and motion renditions and their media roles. Reuse the existing Immich ID when the membership can be repaired. Compute Immich's byte checksum only for content that actually needs to be downloaded.
+- Bind recorded sync state to the source link identity. Reject a reused configuration ID with a different source. A replacement link creates a new ID and leaves the previous album and history intact.
 - Default to `keep`. In `mirror`, detach vanished memberships only after two consecutive complete sync reads observe their absence. An incomplete read cannot authorize a removal. Preview never counts as a sync read.
 - Detach only memberships this tool attached, and only when no retained source entry references the asset. Attach replacement media before detaching superseded managed memberships. Use the album membership API for all detaches so media remains in the library. If ownership cannot be established after a crash, preserve the membership.
 
@@ -21,6 +25,7 @@
 
 - Fixtures cover both URL formats, album moves, pagination and truncation, expired links, empty and incomplete inventories, stable hashes, Live Photo pairing, and the still-only case.
 - Reconciliation tests cover interruption and retry, duplicate reuse and incompatibility, membership repair with unchanged hashes, preview, both removal modes, shared references, and replacement ordering.
+- Verify that unchanged renditions, shared renditions, and membership repairs avoid media downloads. Verify that a changed source cannot detach memberships inherited from another album.
 - Controlled live albums establish the actual resources visible through both public link formats.
 
 ## Protocol references

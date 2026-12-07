@@ -27,6 +27,7 @@
 </head>
 <body>
 <main>
+  <nav aria-label="Main"><a href="/" aria-current="page">Dashboard</a> · <a href="/config">Configuration</a></nav>
   <header><h1>iCloud Albums to Immich</h1>
     <div class="actions">
       <form method="post" action="/preview"><button>Preview all</button></form>
@@ -66,6 +67,8 @@
     </ul></details>
     {{end}}
   </article>
+  {{else}}
+  <p>No albums configured. <a href="/config">Add an album in Configuration.</a></p>
   {{end}}
 </main>
 </body>

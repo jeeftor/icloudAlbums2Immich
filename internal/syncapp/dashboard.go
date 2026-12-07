@@ -28,9 +28,11 @@ var dashboardTemplate = template.Must(template.New("dashboard").Funcs(template.F
 }).Parse(dashboardHTML))
 
 type albumView struct {
-	ID, Name, Mode string
-	Latest         *Result
-	History        []Result
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Mode    string   `json:"mode"`
+	Latest  *Result  `json:"latest,omitempty"`
+	History []Result `json:"history,omitempty"`
 }
 
 type pageView struct {
@@ -62,6 +64,8 @@ func (e *Engine) Serve(ctx context.Context) error {
 	d := &dashboard{engine: e, ctx: ctx}
 	if e.cfg.Interval > 0 {
 		d.next = time.Now().Add(e.cfg.Interval)
+	}
+	if e.cfg.Interval > 0 || e.live != nil {
 		go d.schedule(e.cfg.Interval)
 	}
 	server := &http.Server{
@@ -88,16 +92,39 @@ func (e *Engine) Serve(ctx context.Context) error {
 
 // schedule offers automatic work to the same slot as interactive work.
 func (d *dashboard) schedule(interval time.Duration) {
-	if interval <= 0 {
-		return
+	var changes <-chan time.Duration
+	if d.engine.live != nil {
+		changes = d.engine.live.changed
 	}
-	tick := time.NewTicker(interval)
-	defer tick.Stop()
+	for interval > 0 || changes != nil {
+		interval = d.waitForSchedule(interval, changes)
+		if d.ctx.Err() != nil {
+			return
+		}
+	}
+}
+
+// waitForSchedule applies interval updates and hands scheduled work to the worker.
+func (d *dashboard) waitForSchedule(interval time.Duration, changes <-chan time.Duration) time.Duration {
+	var ticks <-chan time.Time
+	if interval > 0 {
+		tick := time.NewTicker(interval)
+		defer tick.Stop()
+		ticks = tick.C
+	}
 	for {
 		select {
 		case <-d.ctx.Done():
-			return
-		case now := <-tick.C:
+			return 0
+		case next := <-changes:
+			d.mu.Lock()
+			d.next = time.Time{}
+			if next > 0 {
+				d.next = time.Now().Add(next)
+			}
+			d.mu.Unlock()
+			return next
+		case now := <-ticks:
 			d.mu.Lock()
 			d.next = now.Add(interval)
 			d.mu.Unlock()
@@ -139,6 +166,10 @@ func (d *dashboard) handler() http.Handler {
 	})
 	mux.HandleFunc("POST /preview", func(w http.ResponseWriter, r *http.Request) { d.action(w, r, true) })
 	mux.HandleFunc("POST /sync", func(w http.ResponseWriter, r *http.Request) { d.action(w, r, false) })
+	d.configRoutes(mux)
+	if d.engine.cfg.MCPToken != "" {
+		mux.Handle("/mcp", d.mcpHandler())
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
@@ -149,15 +180,7 @@ func (d *dashboard) handler() http.Handler {
 
 // action validates the browser origin and runs a preview or queues a sync.
 func (d *dashboard) action(w http.ResponseWriter, r *http.Request, preview bool) {
-	origin := d.engine.cfg.PublicOrigin
-	if origin == "" {
-		scheme := "http"
-		if r.TLS != nil {
-			scheme = "https"
-		}
-		origin = scheme + "://" + r.Host
-	}
-	if len(r.Header.Values("Origin")) != 1 || !strings.EqualFold(r.Header.Get("Origin"), origin) {
+	if !d.validOrigin(r, true) {
 		http.Error(w, "same-origin request required", http.StatusForbidden)
 		return
 	}
@@ -167,8 +190,13 @@ func (d *dashboard) action(w http.ResponseWriter, r *http.Request, preview bool)
 		return
 	}
 	id := r.PostForm.Get("album")
+	snapshot, err := d.engine.configuration()
+	if err != nil {
+		d.render(w, r, http.StatusServiceUnavailable, nil, err.Error())
+		return
+	}
 	valid := id == ""
-	for _, a := range d.engine.cfg.Albums {
+	for _, a := range snapshot.config.Albums {
 		valid = valid || a.ID == id
 	}
 	if !valid {
@@ -194,28 +222,33 @@ func (d *dashboard) action(w http.ResponseWriter, r *http.Request, preview bool)
 	}
 }
 
+// validOrigin checks browser-origin requests against the configured public origin.
+func (d *dashboard) validOrigin(r *http.Request, required bool) bool {
+	origin := d.engine.cfg.PublicOrigin
+	if origin == "" {
+		scheme := "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+		origin = scheme + "://" + r.Host
+	}
+	values := r.Header.Values("Origin")
+	if len(values) == 0 {
+		return !required
+	}
+	return len(values) == 1 && strings.EqualFold(values[0], origin)
+}
+
 // render builds a fresh dashboard from persisted run history.
 func (d *dashboard) render(w http.ResponseWriter, r *http.Request, status int, preview []Result, message string) {
 	d.mu.Lock()
 	page := pageView{Next: d.next, Running: d.working, Preview: preview, Error: message}
 	d.mu.Unlock()
-	s, err := openState(r.Context(), d.engine.cfg.DataDir, true)
+	var err error
+	page.Albums, err = d.albumStatus(r.Context())
 	if err != nil {
-		http.Error(w, "sync state unavailable", http.StatusInternalServerError)
-		return
-	}
-	defer s.close()
-	for _, a := range d.engine.cfg.Albums {
-		view := albumView{ID: a.ID, Name: a.Name, Mode: a.Mode}
-		view.History, err = s.history(r.Context(), a.ID)
-		if err != nil {
-			http.Error(w, "sync history unavailable", http.StatusInternalServerError)
-			return
-		}
-		if len(view.History) > 0 {
-			view.Latest = &view.History[0]
-		}
-		page.Albums = append(page.Albums, view)
+		page.Error = err.Error()
+		status = http.StatusServiceUnavailable
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if page.Running && r.Method == http.MethodGet {
@@ -225,4 +258,30 @@ func (d *dashboard) render(w http.ResponseWriter, r *http.Request, status int, p
 	if err := dashboardTemplate.Execute(w, page); err != nil {
 		d.engine.log.Error("dashboard render failed", "error", err)
 	}
+}
+
+// albumStatus joins the current list with existing, read-only sync history.
+func (d *dashboard) albumStatus(ctx context.Context) ([]albumView, error) {
+	snapshot, err := d.engine.configuration()
+	if err != nil {
+		return nil, err
+	}
+	s, err := openState(ctx, d.engine.cfg.DataDir, true)
+	if err != nil {
+		return nil, err
+	}
+	defer s.close()
+	list := make([]albumView, 0, len(snapshot.config.Albums))
+	for _, a := range snapshot.config.Albums {
+		view := albumView{ID: a.ID, Name: a.Name, Mode: a.Mode}
+		view.History, err = s.history(ctx, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(view.History) > 0 {
+			view.Latest = &view.History[0]
+		}
+		list = append(list, view)
+	}
+	return list, nil
 }

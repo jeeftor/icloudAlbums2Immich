@@ -38,11 +38,11 @@ func command(logger *slog.Logger) *cobra.Command {
 	sync.Flags().StringVar(&id, "album", "", "configured album ID")
 	sync.Flags().BoolVar(&preview, "dry-run", false, "preview without applying or saving changes")
 	root.AddCommand(sync, &cobra.Command{Use: "serve", Short: "Serve the dashboard and scheduled syncs", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		cfg, err := syncapp.LoadConfig(file)
+		engine, err := syncapp.NewDashboardEngine(file, logger)
 		if err != nil {
 			return err
 		}
-		return syncapp.NewEngine(cfg, logger).Serve(cmd.Context())
+		return engine.Serve(cmd.Context())
 	}})
 	return root
 }

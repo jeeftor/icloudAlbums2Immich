@@ -1,6 +1,7 @@
 package syncapp
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,16 +17,17 @@ import (
 
 // Album configures a public source and its managed Immich album.
 type Album struct {
-	ID   string `mapstructure:"id" json:"id"`
-	Name string `mapstructure:"name" json:"name"`
-	URL  string `mapstructure:"url" json:"url"`
-	Mode string `mapstructure:"mode" json:"mode"`
+	ID   string `mapstructure:"id" json:"id" yaml:"id"`
+	Name string `mapstructure:"name" json:"name" yaml:"name"`
+	URL  string `mapstructure:"url" json:"url" yaml:"url"`
+	Mode string `mapstructure:"mode" json:"mode" yaml:"mode"`
 }
 
 // Config holds validated runtime settings.
 type Config struct {
 	ImmichURL    string        `mapstructure:"immich_url"`
 	APIKey       string        `mapstructure:"-"`
+	MCPToken     string        `mapstructure:"-"`
 	DataDir      string        `mapstructure:"data_dir"`
 	Port         int           `mapstructure:"port"`
 	PublicOrigin string        `mapstructure:"public_origin"`
@@ -34,32 +36,50 @@ type Config struct {
 }
 
 var albumID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+var envSettings = []string{"immich_url", "data_dir", "port", "public_origin", "sync_interval"}
 
-// LoadConfig loads YAML settings and applies explicit environment overrides.
+// LoadConfig reads the saved file and applies explicit environment overrides.
 func LoadConfig(file string) (Config, error) {
+	var raw []byte
+	if file != "" {
+		var err error
+		raw, err = os.ReadFile(file)
+		if err != nil {
+			return Config{}, fmt.Errorf("read configuration: %w", err)
+		}
+	}
+	return decodeConfig(raw)
+}
+
+// decodeConfig resolves defaults, YAML, and process environment without exposing secrets.
+func decodeConfig(raw []byte) (Config, error) {
 	v := viper.New()
 	v.SetConfigType("yaml")
-	if file != "" {
-		v.SetConfigFile(file)
-		if err := v.ReadInConfig(); err != nil {
-			return Config{}, fmt.Errorf("read YAML configuration: %w", err)
+	if len(bytes.TrimSpace(raw)) != 0 {
+		if err := v.ReadConfig(bytes.NewReader(raw)); err != nil {
+			return Config{}, errors.New("invalid YAML configuration")
 		}
 	}
 	v.SetDefault("data_dir", "/data")
 	v.SetDefault("port", 8080)
 	v.SetDefault("sync_interval", "1h")
-	for _, key := range []string{"immich_url", "data_dir", "port", "public_origin", "sync_interval"} {
+	for _, key := range envSettings {
 		if err := v.BindEnv(key); err != nil {
 			return Config{}, err
 		}
 	}
+	albumsEnvironment, albumsOverride := lookupAlbumsEnv()
+	if albumsOverride {
+		v.Set("albums", []Album{})
+	}
 	var cfg Config
 	if err := v.Unmarshal(&cfg); err != nil {
-		return cfg, fmt.Errorf("decode configuration: %w", err)
+		return cfg, errors.New("invalid configuration values")
 	}
 	cfg.APIKey = os.Getenv("IMMICH_API_KEY")
-	if raw, ok := os.LookupEnv("ALBUMS_JSON"); ok {
-		if err := json.Unmarshal([]byte(raw), &cfg.Albums); err != nil || cfg.Albums == nil {
+	cfg.MCPToken = os.Getenv("MCP_TOKEN")
+	if albumsOverride {
+		if err := json.Unmarshal([]byte(albumsEnvironment), &cfg.Albums); err != nil || cfg.Albums == nil {
 			return cfg, errors.New("ALBUMS_JSON must be a JSON array of albums")
 		}
 	}
@@ -72,28 +92,40 @@ func LoadConfig(file string) (Config, error) {
 	if cfg.PublicOrigin != "" && !validHTTPURL(cfg.PublicOrigin, true) {
 		return cfg, errors.New("public_origin must be an HTTP(S) origin without a path")
 	}
-	if len(cfg.Albums) == 0 {
-		return cfg, errors.New("configure at least one album")
+	if err := validateAlbums(cfg.Albums); err != nil {
+		return cfg, err
 	}
+	return cfg, nil
+}
+
+// lookupAlbumsEnv treats an explicitly empty override as supplied and invalid.
+func lookupAlbumsEnv() (string, bool) { return os.LookupEnv("ALBUMS_JSON") }
+
+// validateAlbums normalizes editable fields and checks all album IDs and links.
+func validateAlbums(albums []Album) error {
 	ids := make(map[string]bool)
-	for i := range cfg.Albums {
-		a := &cfg.Albums[i]
+	for i := range albums {
+		a := &albums[i]
 		a.Name = strings.TrimSpace(a.Name)
+		a.URL = strings.TrimSpace(a.URL)
 		if !albumID.MatchString(a.ID) || ids[a.ID] || a.Name == "" {
-			return cfg, fmt.Errorf("album %d requires a unique ID and a name", i+1)
+			return fmt.Errorf("album %d requires a unique ID and a name", i+1)
+		}
+		if len(a.Name) > 255 {
+			return fmt.Errorf("album %s: name exceeds 255 bytes", a.ID)
 		}
 		ids[a.ID] = true
 		if _, _, err := icloud.ParseLink(a.URL); err != nil {
-			return cfg, fmt.Errorf("album %s: %w", a.ID, err)
+			return fmt.Errorf("album %s: %w", a.ID, err)
 		}
 		if a.Mode == "" {
 			a.Mode = "keep"
 		}
 		if a.Mode != "keep" && a.Mode != "mirror" {
-			return cfg, fmt.Errorf("album %s: expected keep or mirror mode", a.ID)
+			return fmt.Errorf("album %s: expected keep or mirror mode", a.ID)
 		}
 	}
-	return cfg, nil
+	return nil
 }
 
 // validHTTPURL validates URLs that carry API requests or identify browser origins.

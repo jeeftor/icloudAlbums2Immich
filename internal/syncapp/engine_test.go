@@ -188,6 +188,12 @@ func TestReconciliation(t *testing.T) {
 	for _, mode := range []string{"keep", "mirror"} {
 		t.Run(mode, func(t *testing.T) {
 			e, s, f := newFixture(t, mode)
+			downloads := 0
+			transport := e.apple.Transport
+			e.apple.Transport = fixtureTransport(func(r *http.Request) (*http.Response, error) {
+				downloads++
+				return transport.RoundTrip(r)
+			})
 			s.items = icloud.Snapshot{photo("one", "one.jpg"), photo("two", "two.jpg"), photo("shared", "two.jpg")}
 			r := runOK(t, e, true)
 			if r.Planned != 3 || len(f.events) != 0 {
@@ -197,13 +203,14 @@ func TestReconciliation(t *testing.T) {
 				t.Fatal("preview changed local state")
 			}
 			r = runOK(t, e, false)
-			if r.Uploaded != 2 || r.Attached != 2 || f.album.AlbumName != "[iCloud] Family" {
+			if r.Uploaded != 2 || r.Attached != 2 || downloads != 2 || f.album.AlbumName != "[iCloud] Family" {
 				t.Fatalf("first sync: %+v", r)
 			}
 			f.members["manual"] = true
 			delete(f.members, "asset-1")
+			s.items[0].Created = time.Unix(1234, 0)
 			r = runOK(t, e, false)
-			if r.Uploaded != 0 || r.Attached != 1 {
+			if r.Uploaded != 0 || r.Attached != 1 || downloads != 2 {
 				t.Fatalf("repeat repair: %+v", r)
 			}
 			s.items[0] = photo("one", "edited.jpg")
@@ -233,6 +240,22 @@ func TestReconciliation(t *testing.T) {
 				t.Fatalf("unexpected removal outcome: %+v", r)
 			}
 		})
+	}
+}
+
+// TestSourceReplacementCannotMirrorPreviousAlbum prevents the old ID from crossing sources.
+func TestSourceReplacementCannotMirrorPreviousAlbum(t *testing.T) {
+	e, source, remote := newFixture(t, "mirror")
+	source.items = icloud.Snapshot{photo("one", "one.jpg")}
+	runOK(t, e, false)
+	e.cfg.Albums[0].URL = replacementLink
+	source.items = nil
+	before := len(remote.events)
+	if _, err := e.Run(t.Context(), "test", false); err == nil || !strings.Contains(err.Error(), "new ID") {
+		t.Fatalf("replacement should require an independent state ID: %v", err)
+	}
+	if len(remote.events) != before || !remote.members["asset-1"] {
+		t.Fatal("replacement changed the previous Immich album")
 	}
 }
 

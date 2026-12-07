@@ -3,14 +3,20 @@ services:
     image: ${ICLOUD_SYNC_IMAGE:-icloudalbums2immich:dev}
     build: .
     restart: unless-stopped
-    command: [serve, --config, /config.yml]
+    command: [serve, --config, /config/config.yml]
     environment:
       IMMICH_API_KEY: ${IMMICH_API_KEY:?Set IMMICH_API_KEY}
+      IMMICH_URL:
+      PUBLIC_ORIGIN:
+      SYNC_INTERVAL:
+      DATA_DIR:
+      PORT:
+      ALBUMS_JSON:
+      MCP_TOKEN:
     volumes:
       - type: bind
-        source: ./config.yml
-        target: /config.yml
-        read_only: true
+        source: ./config
+        target: /config
         bind:
           create_host_path: false
       - sync-data:/data
