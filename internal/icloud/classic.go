@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"path"
 	"regexp"
 	"strconv"
@@ -47,8 +46,8 @@ type classicEntry struct {
 var classicHost = regexp.MustCompile(`^p[0-9]+-sharedstreams\.icloud\.com$`)
 var errMissingClassicLink = errors.New("Shared Streams did not resolve a selected rendition")
 
-const classicBatchSize = 100
-const classicFallbackSize = 25
+// ClassicBatchSize limits a single request for signed Classic media links.
+const ClassicBatchSize = 25
 
 // classicPost follows the partition move used by the Shared Streams website.
 func (c Client) classicPost(ctx context.Context, host *string, token, endpoint string, data any, result any) error {
@@ -75,8 +74,8 @@ func (c Client) classicPost(ctx context.Context, host *string, token, endpoint s
 	return errors.New("too many Shared Streams partition moves")
 }
 
-// sharedStreams reads the inventory and resolves every selected checksum.
-func (c Client) sharedStreams(ctx context.Context, token string) (Snapshot, error) {
+// sharedStreams reads the complete inventory and prepares a resolver for a subset.
+func (c Client) sharedStreams(ctx context.Context, token string) (Snapshot, ResolveLinks, error) {
 	host := "p23-sharedstreams.icloud.com"
 	var stream struct {
 		Photos []classicEntry `json:"photos"`
@@ -85,23 +84,23 @@ func (c Client) sharedStreams(ctx context.Context, token string) (Snapshot, erro
 		More   bool           `json:"moreComing"`
 	}
 	if err := c.classicPost(ctx, &host, token, "webstream", map[string]any{"streamCtag": nil}, &stream); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if stream.Photos == nil || stream.Error != "" || stream.More || (stream.Count != nil && *stream.Count != len(stream.Photos)) {
-		return nil, errors.New("incomplete Shared Streams inventory")
+		return nil, nil, errors.New("incomplete Shared Streams inventory")
 	}
 	result := make(Snapshot, 0, len(stream.Photos))
 	seen := make(map[string]bool)
 	for _, entry := range stream.Photos {
 		if entry.ID == "" || seen[entry.ID] {
-			return nil, errors.New("invalid Shared Streams item ID")
+			return nil, nil, errors.New("invalid Shared Streams item ID")
 		}
 		seen[entry.ID] = true
 		video := isVideo(entry.Type)
 		live := !video && (entry.Live || strings.Contains(strings.ToLower(entry.Type+" "+entry.Subtype), "live"))
 		media := bestClassic(entry, video, false)
 		if media.Checksum == "" {
-			return nil, errors.New("Shared Streams item has no suitable rendition")
+			return nil, nil, errors.New("Shared Streams item has no suitable rendition")
 		}
 		date, _ := time.Parse(time.RFC3339Nano, entry.Date)
 		item := Item{ID: entry.ID, Video: video, Live: live, Created: date.UTC(), Media: classicResource(entry, media, video)}
@@ -112,31 +111,18 @@ func (c Client) sharedStreams(ctx context.Context, token string) (Snapshot, erro
 		}
 		result = append(result, item)
 	}
-	if len(result) > 0 {
-		c.progress("Resolving iCloud media links", 0, len(result))
-	}
 	var nextBatch time.Time
-	batchSize := classicBatchSize
-	for start := 0; start < len(result); {
-		if err := waitForApple(ctx, time.Until(nextBatch)); err != nil {
-			return nil, err
+	return result, func(ctx context.Context, batch Snapshot) error {
+		if len(batch) == 0 || len(batch) > ClassicBatchSize {
+			return errors.New("invalid Shared Streams link batch size")
 		}
-		batch := result[start:min(start+batchSize, len(result))]
+		if err := waitForApple(ctx, time.Until(nextBatch)); err != nil {
+			return err
+		}
 		err := c.resolveClassicLinks(ctx, &host, token, batch)
 		nextBatch = time.Now().Add(500 * time.Millisecond)
-		if err != nil {
-			if len(batch) > classicFallbackSize && (errors.Is(err, errMissingClassicLink) ||
-				errors.Is(err, statusError(http.StatusBadRequest)) || errors.Is(err, statusError(http.StatusRequestEntityTooLarge)) ||
-				errors.Is(err, statusError(http.StatusUnprocessableEntity))) {
-				batchSize = classicFallbackSize
-				continue
-			}
-			return nil, fmt.Errorf("resolve media links after %d of %d items: %w", start, len(result), err)
-		}
-		start += len(batch)
-		c.progress("Resolving iCloud media links", start, len(result))
-	}
-	return result, nil
+		return err
+	}, nil
 }
 
 // resolveClassicLinks validates every requested rendition before the batch can count as complete.

@@ -20,8 +20,10 @@ import (
 )
 
 type albumSource interface {
-	Read(context.Context, string) (icloud.Snapshot, error)
+	Inventory(context.Context, string) (icloud.Snapshot, icloud.ResolveLinks, error)
 }
+
+var errLinksNeeded = errors.New("signed iCloud media links are required")
 
 // Engine coordinates one-way reconciliation and owns the in-process worker slot.
 type Engine struct {
@@ -112,7 +114,7 @@ func (e *Engine) run(ctx context.Context, albumID string, preview bool, report f
 			return results, errors.Join(failures, err)
 		}
 		r := Result{AlbumID: a.ID, Started: time.Now().UTC()}
-		err := e.reconcile(ctx, store, a, cfg.config.albumPrefix(), preview, &r, report)
+		skipped, err := e.reconcileWithCooldown(ctx, store, a, cfg.config.albumPrefix(), preview, &r, report)
 		if errors.Is(context.Cause(ctx), errSyncStopped) {
 			r.Stopped = true
 		} else if err != nil {
@@ -121,7 +123,7 @@ func (e *Engine) run(ctx context.Context, albumID string, preview bool, report f
 		}
 		r.Finished = time.Now().UTC()
 		results = append(results, r)
-		if !preview {
+		if !preview && !skipped {
 			recordContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			err := store.record(recordContext, r)
 			cancel()
@@ -131,6 +133,33 @@ func (e *Engine) run(ctx context.Context, albumID string, preview bool, report f
 		}
 	}
 	return results, failures
+}
+
+// reconcileWithCooldown applies the same Apple deadline to all run entry points.
+func (e *Engine) reconcileWithCooldown(ctx context.Context, store stateStore, a Album, prefix string, preview bool, r *Result, report func(runUpdate)) (bool, error) {
+	path := e.cooldownPath(a.URL)
+	cooldown, err := readCooldown(path)
+	if err != nil {
+		return false, err
+	}
+	if cooldown.Until.After(r.Started) {
+		r.RetryAt = &cooldown.Until
+		return true, fmt.Errorf("iCloud requests paused until %s", cooldown.Until.UTC().Format(time.RFC3339))
+	}
+	err = e.reconcile(ctx, store, a, prefix, preview, r, report)
+	var limited *icloud.ThrottleError
+	if errors.As(err, &limited) {
+		until, saveErr := recordThrottle(path, limited)
+		if saveErr != nil {
+			return false, errors.Join(err, saveErr)
+		}
+		r.RetryAt = &until
+	} else if err == nil && !preview && cooldown.Failures > 0 {
+		if err := clearCooldown(path, cooldown); err != nil {
+			return false, fmt.Errorf("clear Apple cooldown: %w", err)
+		}
+	}
+	return false, err
 }
 
 // clearTransfers removes this application's interrupted temporary downloads.
@@ -202,7 +231,7 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 		client.Progress = stage
 		source = client
 	}
-	items, err := source.Read(ctx, a.URL)
+	items, resolve, err := source.Inventory(ctx, a.URL)
 	if err != nil {
 		return fmt.Errorf("read iCloud album: %w", err)
 	}
@@ -228,19 +257,6 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 	previousHash, previousMembership, previousMode, previousAlbum := state.Hash, state.MembershipHash, state.Mode, state.RemoteID
 	state.Hash = items.Hash()
 	state.SourceIdentity = identity
-	for id, entry := range state.Items {
-		if state.Mode != "" && state.Mode != a.Mode {
-			entry.Absent = 0
-		}
-		switch {
-		case present[id] || a.Mode == "keep":
-			entry.Absent = 0
-		default:
-			entry.Absent = min(entry.Absent+1, 2)
-		}
-		state.Items[id] = entry
-	}
-	state.Mode = a.Mode
 	if !preview {
 		if err := store.save(ctx, a.ID, state); err != nil {
 			return err
@@ -270,6 +286,7 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 		if rename {
 			r.AlbumRename = &AlbumRename{From: album.AlbumName, To: name}
 		}
+		observeMembership(&state, a.Mode, present)
 		previewChanges(items, state, members, r)
 		return nil
 	}
@@ -289,33 +306,10 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 	if err := store.save(ctx, a.ID, state); err != nil {
 		return err
 	}
-	var failures error
-	reusable := make(map[string]itemState)
-	for _, item := range state.Items {
-		if item.MediaFingerprint != "" && item.AssetID != "" {
-			reusable[item.MediaFingerprint] = item
-		}
+	if err := e.reconcileMedia(ctx, store, a, state, members, items, resolve, r, stage); err != nil {
+		return err
 	}
-	stage("Syncing media", 0, len(items))
-	for index, i := range items {
-		if err := ctx.Err(); err != nil {
-			return errors.Join(failures, err)
-		}
-		if err := e.reconcileItem(ctx, store, a, state, members, reusable, i, r); err != nil {
-			if errors.Is(err, icloud.ErrThrottled) {
-				return err
-			}
-			failures = errors.Join(failures, err)
-			r.Warnings = append(r.Warnings, err.Error())
-		}
-		stage("Syncing media", index+1, len(items))
-	}
-	if err := ctx.Err(); err != nil {
-		return errors.Join(failures, err)
-	}
-	if failures != nil {
-		return fmt.Errorf("one or more items could not be reconciled")
-	}
+	observeMembership(&state, a.Mode, present)
 	for id, entry := range state.Items {
 		if entry.Absent >= 2 {
 			delete(state.Items, id)
@@ -355,6 +349,100 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 	if len(retired) > 0 {
 		state.MembershipHash = membershipHash(members)
 		return store.save(ctx, a.ID, state)
+	}
+	return nil
+}
+
+// observeMembership advances removals only after a complete reconciliation or in a preview copy.
+func observeMembership(state *albumState, mode string, present map[string]bool) {
+	for id, entry := range state.Items {
+		if state.Mode != "" && state.Mode != mode {
+			entry.Absent = 0
+		}
+		if present[id] || mode == "keep" {
+			entry.Absent = 0
+		} else {
+			entry.Absent = min(entry.Absent+1, 2)
+		}
+		state.Items[id] = entry
+	}
+	state.Mode = mode
+}
+
+// reconcileMedia fills links only for items that still need bytes and finishes each batch before requesting another.
+func (e *Engine) reconcileMedia(ctx context.Context, store stateStore, a Album, state albumState, members map[string]bool, items icloud.Snapshot, resolve icloud.ResolveLinks, r *Result, stage func(string, int, int)) error {
+	reusable := make(map[string]itemState)
+	for _, item := range state.Items {
+		if item.MediaFingerprint != "" && item.AssetID != "" {
+			reusable[item.MediaFingerprint] = item
+		}
+	}
+	var failed bool
+	var done int
+	process := func(item icloud.Item) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := e.reconcileItem(ctx, store, a, state, members, reusable, item, r)
+		if errors.Is(err, errLinksNeeded) || errors.Is(err, icloud.ErrThrottled) {
+			return err
+		}
+		if err != nil {
+			failed = true
+			r.Warnings = append(r.Warnings, err.Error())
+		}
+		done++
+		stage("Syncing media", done, len(items))
+		return nil
+	}
+	var batch icloud.Snapshot
+	queued := make(map[string]bool)
+	flush := func() error {
+		if len(batch) == 0 {
+			return nil
+		}
+		stage("Resolving iCloud media links", done, len(items))
+		if err := resolve(ctx, batch); err != nil {
+			return fmt.Errorf("resolve iCloud media links after %d of %d items: %w", done, len(items), err)
+		}
+		for _, item := range batch {
+			if err := process(item); err != nil {
+				return err
+			}
+		}
+		batch = batch[:0]
+		clear(queued)
+		return nil
+	}
+	stage("Syncing media", 0, len(items))
+	for _, item := range items {
+		fingerprint := mediaFingerprint(item)
+		if queued[fingerprint] {
+			if err := flush(); err != nil {
+				return err
+			}
+		}
+		if err := process(item); err != nil {
+			if !errors.Is(err, errLinksNeeded) || resolve == nil {
+				return err
+			}
+			batch = append(batch, item)
+			queued[fingerprint] = true
+			if len(batch) == icloud.ClassicBatchSize {
+				if err := flush(); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if err := flush(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if failed {
+		return errors.New("one or more items could not be reconciled")
 	}
 	return nil
 }
@@ -403,6 +491,9 @@ func (e *Engine) reconcileItem(ctx context.Context, store stateStore, a Album, s
 		}
 	}
 	if !matchesItem(next, wanted, media) {
+		if i.Media.URL == "" {
+			return errLinksNeeded
+		}
 		var err error
 		next, err = e.importItem(ctx, store, a, state, i, next, r)
 		if err != nil {

@@ -16,32 +16,34 @@ import (
 // ErrThrottled identifies an Apple request limited by the upstream service.
 var ErrThrottled = errors.New("Apple is limiting requests")
 
-type statusError int
-
-func (s statusError) Error() string { return fmt.Sprintf("Apple returned HTTP %d", s) }
-
-// RateLimitError reports Apple throttling for an HTTP status, if present.
-func RateLimitError(status int) error {
-	if status == http.StatusTooManyRequests || status == 509 {
-		return fmt.Errorf("%w (HTTP %d). Try again later", ErrThrottled, status)
-	}
-	return nil
+// ThrottleError carries the response status and any deadline Apple supplied.
+type ThrottleError struct {
+	Status  int
+	RetryAt time.Time
 }
 
-const maxMetadataRetryWait = 2 * time.Minute
+// Error describes the throttle without including a request URL.
+func (e *ThrottleError) Error() string {
+	return fmt.Sprintf("%s (HTTP %d). Try again later", ErrThrottled, e.Status)
+}
 
-// metadataRetryWait reads both Retry-After formats and falls back to a short cooldown.
-func metadataRetryWait(value string) time.Duration {
-	value = strings.TrimSpace(value)
-	if seconds, err := strconv.ParseInt(value, 10, 64); seconds > int64(maxMetadataRetryWait/time.Second) {
-		return maxMetadataRetryWait + time.Second
-	} else if err == nil && seconds >= 0 {
-		return time.Duration(seconds) * time.Second
+// Unwrap identifies the error as an Apple throttle.
+func (e *ThrottleError) Unwrap() error { return ErrThrottled }
+
+// RateLimitError reports Apple throttling for a response, if present.
+func RateLimitError(resp *http.Response) error {
+	if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != 509 {
+		return nil
 	}
-	if date, err := http.ParseTime(value); err == nil {
-		return max(0, time.Until(date))
+	e := &ThrottleError{Status: resp.StatusCode}
+	value := strings.TrimSpace(resp.Header.Get("Retry-After"))
+	if seconds, err := strconv.ParseUint(value, 10, 64); err == nil {
+		const maxSeconds = uint64((1<<63 - 1) / int64(time.Second))
+		e.RetryAt = time.Now().Add(time.Duration(min(seconds, maxSeconds)) * time.Second)
+	} else if date, err := http.ParseTime(value); err == nil {
+		e.RetryAt = date
 	}
-	return 30 * time.Second
+	return e
 }
 
 // waitForApple pauses requests while allowing cancellation to end the wait.
@@ -79,40 +81,27 @@ func (c Client) post(ctx context.Context, endpoint string, body any, result any)
 	req.Header.Set("Accept", "application/json")
 	client := *c.HTTP
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	for attempt := 0; ; attempt++ {
-		resp, err := client.Do(req)
-		if err != nil {
-			if ctx.Err() != nil {
-				return 0, ctx.Err()
-			}
-			return 0, errors.New("Apple request failed")
+	resp, err := client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
 		}
-		if limited := RateLimitError(resp.StatusCode); limited != nil {
-			resp.Body.Close()
-			delay := metadataRetryWait(resp.Header.Get("Retry-After"))
-			if attempt > 0 || delay > maxMetadataRetryWait {
-				return resp.StatusCode, limited
-			}
-			c.progress("Apple is limiting requests. Waiting to retry", 0, 0)
-			if err := waitForApple(ctx, delay); err != nil {
-				return 0, err
-			}
-			req = req.Clone(ctx)
-			req.Body = io.NopCloser(bytes.NewReader(data))
-			continue
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != 200 && resp.StatusCode != 330 {
-			return resp.StatusCode, statusError(resp.StatusCode)
-		}
-		dec := json.NewDecoder(io.LimitReader(resp.Body, 64<<20))
-		if err := dec.Decode(result); err != nil {
-			return resp.StatusCode, errors.New("Apple returned malformed JSON")
-		}
-		var extra any
-		if dec.Decode(&extra) != io.EOF {
-			return resp.StatusCode, errors.New("Apple returned trailing JSON")
-		}
-		return resp.StatusCode, nil
+		return 0, errors.New("Apple request failed")
 	}
+	defer resp.Body.Close()
+	if limited := RateLimitError(resp); limited != nil {
+		return resp.StatusCode, limited
+	}
+	if resp.StatusCode != 200 && resp.StatusCode != 330 {
+		return resp.StatusCode, fmt.Errorf("Apple returned HTTP %d", resp.StatusCode)
+	}
+	dec := json.NewDecoder(io.LimitReader(resp.Body, 64<<20))
+	if err := dec.Decode(result); err != nil {
+		return resp.StatusCode, errors.New("Apple returned malformed JSON")
+	}
+	var extra any
+	if dec.Decode(&extra) != io.EOF {
+		return resp.StatusCode, errors.New("Apple returned trailing JSON")
+	}
+	return resp.StatusCode, nil
 }

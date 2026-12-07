@@ -41,7 +41,7 @@ func (e *Engine) download(ctx context.Context, resource icloud.Resource) (downlo
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != 200 {
-			if err := icloud.RateLimitError(resp.StatusCode); err != nil {
+			if err := icloud.RateLimitError(resp); err != nil {
 				return err
 			}
 			return statusError(resp.StatusCode)

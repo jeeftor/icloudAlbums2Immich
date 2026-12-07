@@ -3,8 +3,8 @@
 ## Source and media
 
 - Dispatch classic `https://www.icloud.com/sharedalbum/#…` URLs to Shared Streams and `https://photos.icloud.com/shared/album/…` URLs to anonymous CloudKit. Apple credentials are unnecessary.
-- A successful classic read requires an explicit photo inventory and resolution of the selected resource URLs for every item. Follow the Apple partition move and batch URL requests.
-- Request up to 100 Classic media links at once. Use batches of 25 for the rest of the read if Apple rejects or incompletely resolves a larger batch. Start batches at least 500 ms apart. On Apple HTTP 429 or 509, retry a metadata request once after `Retry-After` or a 30-second fallback. End the attempt if Apple asks for more than two minutes or throttles the retry. A throttled media download ends that album's sync and keeps completed work for the next run.
+- Read and validate the full Classic inventory and its rendition checksums before comparing with Immich. Preview and unchanged syncs need no signed links. Resolve up to 25 items per request for current downloads, wait at least 500 ms between requests, and checkpoint each batch before requesting the next.
+- An Apple HTTP 429 or 509 pauses requests for that source until the supplied `Retry-After` time. Without a usable header, wait 10 minutes, double on consecutive throttles, and cap local backoff at one hour with jitter. Save the deadline separately from media state so it survives restarts and applies to preview, manual sync, and scheduled sync. Skipped attempts do not extend it. Continue other albums and reuse completed work on the next eligible run.
 - A successful CloudKit read requires an anonymous token and zone, terminal pagination, and resolution of live asset records to masters and selected resources. The zone change feed may provide a full inventory when the query index is unavailable. A full feed starts without a prior sync token and applies tombstones in order.
 - Explicit empty inventories are valid. Missing records, unresolved assets, repeated cursors, truncation, expired or private shares, and malformed responses fail the read and block removals.
 - Prefer original resources when available, then the best suitable rendition by format and resolution. Preserve photos and standalone videos. Pair only motion resources identified by the source with their stills. Report a missing companion and import the still when the source identifies the Live Photo.
@@ -26,7 +26,7 @@
 ## Acceptance
 
 - Fixtures cover both URL formats, album moves, pagination and truncation, expired links, empty and incomplete inventories, stable hashes, Live Photo pairing, and the still-only case.
-- Verify Classic batch sizes, fallback on rejection or missing links, and that a throttled batch retries the same request after a pause. A persistent throttle yields no snapshot. Verify that a throttled download leaves completed memberships in place and that a later run reuses them.
+- Verify zero Classic link requests during preview or an unchanged run, at most 25 download candidates per link request, and reuse of completed memberships after a throttled batch. Verify that throttling blocks removals, persists the deadline, and prevents requests from any run while the source is cooling down.
 - Reconciliation tests cover interruption and retry, duplicate reuse and incompatibility, membership repair with unchanged hashes, preview, both removal modes, shared references, and replacement ordering.
 - Verify that unchanged renditions, shared renditions, and membership repairs avoid media downloads. Verify that a changed source cannot detach memberships inherited from another album.
 - Verify that changing or clearing the prefix renames the same Immich album without uploading media again.

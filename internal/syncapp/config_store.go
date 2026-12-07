@@ -95,7 +95,7 @@ func (s *configStore) seed() error {
 	if err != nil {
 		return err
 	}
-	if err := writeConfigFile(s.path, data, false); err != nil && !errors.Is(err, os.ErrExist) {
+	if err := writeAtomicFile(s.path, data, false); err != nil && !errors.Is(err, os.ErrExist) {
 		return fmt.Errorf("create configuration: %w", err)
 	}
 	return nil
@@ -166,7 +166,7 @@ func (s *configStore) update(revision string, edit configChange) (string, error)
 	if err != nil {
 		return "", err
 	}
-	if err := writeConfigFile(s.path, data, true); err != nil {
+	if err := writeAtomicFile(s.path, data, true); err != nil {
 		return "", fmt.Errorf("persist configuration: %w", err)
 	}
 	if edit.settings.Interval != nil {
@@ -301,10 +301,10 @@ func editYAML(raw []byte, key string, value any) ([]byte, error) {
 	return yaml.Marshal(&document)
 }
 
-// writeConfigFile commits a private, fully written file within the mounted directory.
-func writeConfigFile(path string, data []byte, replace bool) error {
+// writeAtomicFile commits a private, fully written file within the destination directory.
+func writeAtomicFile(path string, data []byte, replace bool) error {
 	directory := filepath.Dir(path)
-	file, err := os.CreateTemp(directory, ".config-*.tmp")
+	file, err := os.CreateTemp(directory, ".write-*.tmp")
 	if err != nil {
 		return err
 	}
