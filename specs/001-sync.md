@@ -20,6 +20,7 @@
 - Bind recorded sync state to the source link identity. Reject a reused configuration ID with a different source. A replacement link creates a new ID and leaves the previous album and history intact.
 - Default to `keep`. In `mirror`, detach vanished memberships only after two consecutive complete sync reads observe their absence. An incomplete read cannot authorize a removal. Preview never counts as a sync read.
 - Detach only memberships this tool attached, and only when no retained source entry references the asset. Attach replacement media before detaching superseded managed memberships. Use the album membership API for all detaches so media remains in the library. If ownership cannot be established after a crash, preserve the membership.
+- A dashboard stop cancels further work on the active sync. Keep completed uploads and recorded memberships. Record the stopped result and resume reconciliation normally on the next run.
 
 ## Acceptance
 

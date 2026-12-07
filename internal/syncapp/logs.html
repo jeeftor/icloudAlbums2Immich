@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
+  <link rel="stylesheet" href="/web.css">
+  <title>Logs · iCloud Albums to Immich</title>
+</head>
+<body>
+<header class="topbar">
+  <div class="shell topbar-inner">
+    <a class="brand" href="/"><img src="/favicon.png" alt="" width="30" height="30"> iCloud Albums to Immich</a>
+    <nav aria-label="Main"><a href="/">Dashboard</a><a href="/config">Configuration</a><a href="/logs" aria-current="page">Logs</a></nav>
+  </div>
+</header>
+<main class="shell">
+  <section class="hero"><div><h1>Logs</h1><p>Most recent sync runs</p></div></section>
+  <section class="album-section album-list" aria-label="Recent sync runs">
+    {{range .Runs}}
+    <article class="panel">
+      <div class="card-heading">
+        <h2>{{.Name}}</h2>
+        {{if .Stopped}}<span class="status status-warn">Stopped</span>
+        {{else if .Error}}<span class="status status-error">Failed</span>
+        {{else if .Warnings}}<span class="status status-warn">Completed with warnings</span>
+        {{else}}<span class="status status-ok">Completed</span>{{end}}
+      </div>
+      <p class="album-meta">{{when .Started}} · {{duration .Started .Finished}}</p>
+      <p class="album-target">{{.Uploaded}} uploaded · {{.Reused}} reused · {{.Attached}} attached · {{.Detached}} detached</p>
+      {{if .Error}}<p class="notice notice-error">{{.Error}}</p>{{end}}
+      {{range .Warnings}}<p class="notice notice-warn">{{.}}</p>{{end}}
+    </article>
+    {{else}}<div class="panel empty"><h2>No sync runs yet</h2><p>Results will appear here after a sync finishes or stops.</p></div>{{end}}
+  </section>
+</main>
+{{if .Version}}<footer class="shell app-footer">Version <span>{{.Version}}</span></footer>{{end}}
+</body>
+</html>

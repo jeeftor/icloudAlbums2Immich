@@ -107,6 +107,9 @@ func (c Client) sharedStreams(ctx context.Context, token string) (Snapshot, erro
 		}
 		result = append(result, item)
 	}
+	if len(result) > 0 {
+		c.progress("Resolving iCloud media links", 0, len(result))
+	}
 	for start := 0; start < len(result); start += 25 {
 		batch := result[start:min(start+25, len(result))]
 		ids := make([]string, 0, len(batch))
@@ -134,6 +137,7 @@ func (c Client) sharedStreams(ctx context.Context, token string) (Snapshot, erro
 				}
 			}
 		}
+		c.progress("Resolving iCloud media links", start+len(batch), len(result))
 	}
 	return result, nil
 }

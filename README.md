@@ -44,7 +44,7 @@ Copy your existing `config.yml` to `config/config.yml`, preserve the album IDs, 
 
 ### Use a published image
 
-To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.6.0` in `.env`, then pull and start it.
+To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.7.0` in `.env`, then pull and start it.
 
 ```sh
 docker compose up -d --no-build --pull always
@@ -57,6 +57,8 @@ Use **Configuration** to add, rename, edit, or remove albums. The app saves chan
 Use **Open in iCloud** on either page to browse the album in Apple's gallery. Each page identifies Classic and CloudKit links, and the dashboard shows the planned Immich album name. In Configuration, expand **Show saved link** to copy the full share URL. **Preview sync** checks iCloud and Immich and shows the changes the next sync would make.
 
 Set **Immich web URL** in Configuration to the address you use in a browser. Once the sync knows the destination album ID, the dashboard shows **Open in Immich**. Keep `IMMICH_URL` set to the address the sync container uses for API requests.
+
+The dashboard shows the active stage and elapsed time. A single-album run reports progress inside its card, and a batch shows the current album above the list. **Stop sync** cancels the active run and keeps completed work. Open **Logs** to review finished and stopped runs, counts, and errors.
 
 ```yaml
 albums:

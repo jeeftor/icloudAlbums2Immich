@@ -50,7 +50,7 @@ func (d *dashboard) mcpHandler() http.Handler {
 			value := d.next
 			next = &value
 		}
-		return nil, mcpStatus{Albums: status, Running: d.working, Next: next}, err
+		return nil, mcpStatus{Albums: status, Running: d.active != nil && !d.active.Preview, Next: next}, err
 	})
 	mcp.AddTool(server, readTool("get_run_history", "Read recent runs for a configured album."), func(ctx context.Context, _ *mcp.CallToolRequest, input mcpAlbumID) (*mcp.CallToolResult, mcpResults, error) {
 		status, err := d.albumStatus(ctx)

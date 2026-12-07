@@ -6,6 +6,9 @@
 - Show the running build version in the footer of both pages. Match the value reported by the CLI.
 - Preview reads the current source and destination and displays planned media changes and the current and proposed names for an existing album that would be renamed. It does not upload, create or rename albums, change memberships, persist results, or advance the removal counter.
 - Label this action Preview sync and show an immediate pending state while the browser waits for the result. Disable duplicate run actions during a preview and bring the result into view when it finishes. Plain form submission remains available with scripts disabled.
+- Display live activity for dashboard previews and background syncs. A single-album run appears inside its album card. An all-album run shows the current album above the list. Show the actual stage and elapsed time, with resolved Classic media links and processed sync items where totals are available. Preview stays read-only.
+- Offer Stop sync for the active background run, including a scheduled run. A same-origin POST identifies the exact run it is stopping. Keep the worker occupied until cancellation and cleanup finish. Leave work already applied in place so the next run can resume.
+- Provide a Logs tab with recent persisted sync results across all albums, including stopped runs. Show timestamps, durations, counts, warnings, and errors. Preview results are never recorded.
 - Sync Now and scheduled runs use one worker. At most one run executes at once. A busy interactive request receives a status explaining that the worker is busy. Scheduled runs recur hourly by default. A zero interval disables them.
 - Dashboard actions require same-origin POSTs. The reverse proxy provides authentication, HTTPS, and access control. Configure the public origin when the proxy changes the request host or scheme.
 - The Configuration tab displays effective settings and their source. Environment overrides and startup settings are read-only. The tab supports adding, editing, and removing albums and changing the schedule and album-name prefix. Saving configuration applies to subsequent runs. A running sync keeps its initial configuration.
@@ -27,6 +30,8 @@
 - Verify that the dashboard destination name reflects the default, edited, and cleared prefix, and that both link formats are labeled on both pages.
 - Verify that the Immich link uses the browser-facing base URL and the saved destination ID. Verify that a missing base URL or destination ID hides the link.
 - Verify in a browser that a slow preview shows progress immediately, prevents duplicate requests, and displays the result or a recoverable error.
+- Verify that activity changes as the worker reads iCloud, checks Immich, and reconciles media. Verify single-album placement, batch placement, and updated item counts.
+- Verify Stop sync rejects wrong origins and stale run IDs, waits for a clean stop, records the outcome in Logs, and allows a subsequent sync to reuse completed work.
 - Verify MCP tool discovery, authentication, status, history, and preview through a standard client.
 - Verify the dashboard and MCP preview show the current and proposed names for a planned album rename. Omit the rename when the name already matches.
 - Verify unauthenticated MCP discovery on a private peer, rejection of public peers and foreign browser origins, and bearer-token precedence when both settings are present.
