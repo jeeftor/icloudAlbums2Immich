@@ -44,7 +44,7 @@ Copy your existing `config.yml` to `config/config.yml`, preserve the album IDs, 
 
 ### Use a published image
 
-To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.5.0` in `.env`, then pull and start it.
+To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.5.1` in `.env`, then pull and start it.
 
 ```sh
 docker compose up -d --no-build --pull always
@@ -132,7 +132,7 @@ Export `IMMICH_API_KEY` before running the binary directly. Docker Compose loads
 
 ## Verification and release
 
-`make check` runs local fixture tests, which need no iCloud access. GitHub CI also runs both scratch images. The live workflow syncs sample media against a disposable Immich v3.4.2 using the same API key permissions documented above. It checks repeat sync, rename in place, media playback, and mirror detachment.
+`make check` runs local fixture tests, which need no iCloud access. GitHub CI also runs both scratch images. The live workflow checks Apple inventory and sample downloads while a separate job syncs sample media against a disposable Immich v3.4.2 using the API key permissions documented above. The Immich job checks repeat sync, rename in place, media playback, and mirror detachment.
 
 Set both unlisted test links as environment secrets in GitHub’s `live-acceptance` environment. Use `ICLOUD_CLASSIC_ALBUM_URL` for a classic link and `ICLOUD_CLOUDKIT_ALBUM_URL` for an upgraded link. Include a standalone movie in both albums, a still photo in the Classic album, and a Live Photo whose still and motion are available from the CloudKit album. Run **Live Apple album checks** manually from the Actions tab to test a branch.
 

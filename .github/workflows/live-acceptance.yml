@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   apple:
+    name: Apple media
     runs-on: ubuntu-latest
     environment: live-acceptance
     timeout-minutes: 20
@@ -27,6 +28,17 @@ jobs:
             exit 1
           fi
           go test -count=1 -v ./internal/icloud -run '^TestLivePublicAlbums$'
+
+  immich:
+    name: Immich sync and playback
+    runs-on: ubuntu-latest
+    environment: live-acceptance
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
       - name: Start disposable Immich v3.4.2
         run: |
           mkdir -p "$RUNNER_TEMP/immich"
