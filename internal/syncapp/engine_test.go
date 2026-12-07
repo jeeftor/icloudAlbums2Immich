@@ -326,6 +326,8 @@ func TestDashboardActions(t *testing.T) {
 		t.Fatalf("cross-origin: %d", code)
 	}
 	if w := action("GET", "/", ""); w.Code != 200 ||
+		!strings.Contains(w.Body.String(), "Classic iCloud · Keep mode") ||
+		!strings.Contains(w.Body.String(), "<strong>[iCloud] Family</strong>") ||
 		!strings.Contains(w.Body.String(), `href="`+e.cfg.Albums[0].URL+`" target="_blank" rel="noopener noreferrer"`) {
 		t.Fatal("dashboard did not link to the iCloud gallery with referrer privacy")
 	}
@@ -367,20 +369,32 @@ func TestDashboardFavicon(t *testing.T) {
 	}
 }
 
-// TestDashboardStyles verifies the embedded stylesheet is served with the browser policy.
-func TestDashboardStyles(t *testing.T) {
-	d, _ := configuredDashboard(t)
+// TestBrowserAssets verifies the version footer and same-origin web assets.
+func TestBrowserAssets(t *testing.T) {
+	d, path := configuredDashboard(t)
+	if err := os.WriteFile(path, []byte("albums: []\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d.version = "v0.0.0-test"
 	handler := d.handler()
 	for _, path := range []string{"/", "/config"} {
 		w := configRequest(handler, http.MethodGet, path, "", "", "")
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `href="/web.css"`) ||
+			!strings.Contains(w.Body.String(), "Version <span>v0.0.0-test</span>") ||
 			!strings.Contains(w.Header().Get("Content-Security-Policy"), "style-src 'self'") {
-			t.Fatalf("%s did not load its same-origin stylesheet", path)
+			t.Fatalf("%s did not advertise the version and same-origin stylesheet", path)
 		}
+	}
+	if w := configRequest(handler, http.MethodGet, "/config", "", "", ""); !strings.Contains(w.Body.String(), `class="setting-tag">Default`) {
+		t.Fatal("effective configuration must label settings with default values")
 	}
 	w := configRequest(handler, http.MethodGet, "/web.css", "", "", "")
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/css; charset=utf-8" || w.Body.Len() == 0 {
 		t.Fatal("stylesheet did not return CSS")
+	}
+	w = configRequest(handler, http.MethodGet, "/web.js", "", "", "")
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/javascript; charset=utf-8" || w.Body.Len() == 0 {
+		t.Fatal("preview interaction did not return JavaScript")
 	}
 }
 

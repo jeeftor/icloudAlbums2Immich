@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
   <link rel="stylesheet" href="/web.css">
+  <script src="/web.js" defer></script>
   <title>Dashboard · iCloud Albums to Immich</title>
 </head>
 <body>
@@ -22,16 +23,17 @@
     </div>
     {{if .Albums}}
     <div class="actions">
-      <form method="post" action="/preview"><button>Preview all</button></form>
-      <form method="post" action="/sync"><button class="primary">Sync all now</button></form>
+      <form method="post" action="/preview" data-run="preview"><button>Preview all syncs</button></form>
+      <form method="post" action="/sync" data-run="sync"><button class="primary">Sync all now</button></form>
     </div>
     {{end}}
   </section>
-  {{if .Running}}<p class="notice notice-info" role="status">Sync running…</p>{{end}}
-  {{if .Error}}<p class="notice notice-error" role="alert">{{.Error}}</p>{{end}}
+  <p id="run-feedback" class="notice notice-info" role="status"></p>
+  {{if .Running}}<p class="notice notice-info pending" role="status">Sync is running. This page updates automatically.</p>{{end}}
+  {{if .Error}}<p class="notice notice-error" role="alert" tabindex="-1">{{.Error}}</p>{{end}}
   {{if .Preview}}
-  <section class="panel preview">
-    <h2>Sync preview</h2>
+  <section class="panel preview" id="sync-preview" tabindex="-1" aria-labelledby="preview-heading">
+    <h2 id="preview-heading">Sync preview</h2>
     {{range .Preview}}
     <div class="preview-row">
       <p><strong>{{.AlbumID}}</strong> <span class="muted">{{.Planned}} to upload or attach · {{.Detached}} to detach</span></p>
@@ -54,7 +56,8 @@
           {{else if .Latest.Warnings}}<span class="status status-warn">Sync warning</span>
           {{else}}<span class="status status-ok">Synced</span>{{end}}
         </div>
-        <p class="album-meta">{{if eq .Mode "mirror"}}Mirror mode{{else}}Keep mode{{end}}{{if .Latest}} <span>·</span> Last run {{when .Latest.Finished}}{{end}}</p>
+        <p class="album-meta">{{.SourceKind}} iCloud · {{if eq .Mode "mirror"}}Mirror mode{{else}}Keep mode{{end}}{{if .Latest}} · Last run {{when .Latest.Finished}}{{end}}</p>
+        <p class="album-target"><span>Immich album</span> <strong>{{.TargetName}}</strong></p>
         {{with .Latest}}
         <dl class="metrics">
           <div><dd>{{.Photos}}</dd><dt>Photos</dt></div>
@@ -67,8 +70,8 @@
         <div class="card-actions">
           <a class="text-link" href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer">Open in iCloud <span aria-hidden="true">↗</span></a>
           <div class="actions">
-            <form method="post" action="/preview"><input type="hidden" name="album" value="{{.ID}}"><button>Preview</button></form>
-            <form method="post" action="/sync"><input type="hidden" name="album" value="{{.ID}}"><button class="soft">Sync now</button></form>
+            <form method="post" action="/preview" data-run="preview"><input type="hidden" name="album" value="{{.ID}}"><button>Preview sync</button></form>
+            <form method="post" action="/sync" data-run="sync"><input type="hidden" name="album" value="{{.ID}}"><button class="soft">Sync now</button></form>
           </div>
         </div>
         {{if .History}}
@@ -90,5 +93,6 @@
     </div>
   </section>
 </main>
+{{if .Version}}<footer class="shell app-footer">Version <span>{{.Version}}</span></footer>{{end}}
 </body>
 </html>

@@ -233,10 +233,7 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 	format, _, _ := icloud.ParseLink(a.URL)
 	marker := "icloudAlbums2Immich:" + a.ID
 	description := "Synced from an iCloud Shared Album (" + format + ").\n" + marker
-	name := a.Name
-	if prefix != "" {
-		name = prefix + " " + a.Name
-	}
+	name := a.immichName(prefix)
 	album, err := e.remote.findAlbum(ctx, state.RemoteID, marker)
 	if err != nil {
 		return fmt.Errorf("find Immich album: %w", err)

@@ -46,7 +46,7 @@
           {{range .Albums}}
           <article class="panel config-album">
             <div class="card-heading">
-              <div><h3>{{.Name}}</h3><p class="album-meta">{{if eq .Mode "mirror"}}Mirror mode{{else}}Keep mode{{end}}</p></div>
+              <div><h3>{{.Name}}</h3><p class="album-meta">{{.SourceKind}} iCloud · {{if eq .Mode "mirror"}}Mirror mode{{else}}Keep mode{{end}}</p></div>
               <a class="button" href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer">Open in iCloud <span aria-hidden="true">↗</span></a>
             </div>
             <details class="album-details">
@@ -111,13 +111,24 @@
           {{range .Settings}}
           <div>
             <dt>{{.Label}}</dt>
-            <dd>{{if .Value}}{{.Value}}{{else}}—{{end}} <small>{{.Source}}{{if not .Editable}} · read-only{{end}}</small></dd>
+            <dd>
+              {{if .Value}}{{.Value}}{{else}}—{{end}}
+              <span class="setting-badges">
+                {{if eq .Source "environment"}}<span class="setting-tag source-environment">Environment</span>
+                {{else if eq .Source "file"}}<span class="setting-tag source-file">File</span>
+                {{else}}<span class="setting-tag">Default</span>{{end}}
+                {{if .Editable}}<span class="setting-tag setting-editable">Editable</span>
+                {{else}}<span class="setting-tag setting-read-only">Read-only</span>{{end}}
+              </span>
+            </dd>
           </div>
           {{end}}
         </dl>
+        <p class="help">Change startup settings in the mounted YAML file and restart the container. Environment values take precedence.</p>
       </details>
     </section>
   </div>
 </main>
+{{if .Version}}<footer class="shell app-footer">Version <span>{{.Version}}</span></footer>{{end}}
 </body>
 </html>

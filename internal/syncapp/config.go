@@ -24,6 +24,14 @@ type Album struct {
 	Mode string `mapstructure:"mode" json:"mode" yaml:"mode"`
 }
 
+// immichName returns the name a sync will apply to the managed destination.
+func (a Album) immichName(prefix string) string {
+	if prefix == "" {
+		return a.Name
+	}
+	return prefix + " " + a.Name
+}
+
 // Config holds validated runtime settings.
 type Config struct {
 	ImmichURL               string        `mapstructure:"immich_url"`

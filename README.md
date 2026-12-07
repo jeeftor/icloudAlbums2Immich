@@ -32,7 +32,7 @@ You need Docker with the Compose plugin, a running Immich instance, and an authe
    docker compose logs --tail=50 icloud-albums
    ```
 
-   On first startup the app creates `config/config.yml` from defaults and the environment. Open your dashboard URL and go to **Configuration → Add album**. Then use **Preview** on the dashboard to see the proposed changes and **Sync Now** to apply them. Scheduled syncs run hourly by default. Set the interval to `0` to disable automatic runs.
+   On first startup the app creates `config/config.yml` from defaults and the environment. Open your dashboard URL and go to **Configuration → Add album**. Then use **Preview sync** on the dashboard to see the proposed changes and **Sync now** to apply them. Scheduled syncs run hourly by default. Set the interval to `0` to disable automatic runs. The page footer shows the running version.
 
    ![Add album form with fields for the name, public iCloud album link, and sync mode](docs/images/add-album.png)
 
@@ -44,7 +44,7 @@ Copy your existing `config.yml` to `config/config.yml`, preserve the album IDs, 
 
 ### Use a published image
 
-To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.4.0` in `.env`, then pull and start it.
+To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.5.0` in `.env`, then pull and start it.
 
 ```sh
 docker compose up -d --no-build --pull always
@@ -54,7 +54,7 @@ docker compose up -d --no-build --pull always
 
 Use **Configuration** to add, rename, edit, or remove albums. The app saves changes to `/config/config.yml` and uses them for the next run. You can also edit the `albums` list directly in the mounted file. You can mix both link formats.
 
-Use **Open in iCloud** on either page to browse the album in Apple's gallery. In Configuration, expand **Show saved link** to copy the full share URL. **Preview** on the dashboard shows the changes the next sync would make.
+Use **Open in iCloud** on either page to browse the album in Apple's gallery. Each page identifies Classic and CloudKit links, and the dashboard shows the planned Immich album name. In Configuration, expand **Show saved link** to copy the full share URL. **Preview sync** checks iCloud and Immich and shows the changes the next sync would make.
 
 ```yaml
 albums:
@@ -77,7 +77,7 @@ Sync fingerprints the source inventory and Immich membership independently. It u
 
 ### Configure with environment variables
 
-Environment values override saved values and appear as read-only in Configuration. The current Compose example forwards the supported variables when supplied. Set `ALBUMS_JSON` to an array with the same fields to replace and lock the entire album list. Removing an override makes the saved value effective again. Restart after hand-editing the schedule or after changing startup settings such as the listener, public origin, Immich destination, or state directory.
+Environment values override saved values. The **Effective configuration** panel shows the source and editability of each setting. The current Compose example forwards the supported variables when supplied. Set `ALBUMS_JSON` to an array with the same fields to replace and lock the entire album list. Removing an override makes the saved value effective again. Edit startup settings such as the listener, public origin, Immich destination, or state directory in the mounted YAML file and restart the container.
 
 | YAML key | Environment override | Default |
 | --- | --- | --- |
