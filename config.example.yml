@@ -1,0 +1,15 @@
+immich_url: https://immich.example.org
+public_origin: https://icloud-sync.example.org
+port: 8080
+data_dir: /data
+sync_interval: 1h
+albums:
+  - id: family
+    name: Family
+    url: "https://www.icloud.com/sharedalbum/#REPLACE_WITH_FAMILY_TOKEN"
+    mode: keep
+  # Add another entry for each album you want to sync.
+  # - id: trips
+  #   name: Trips
+  #   url: "https://photos.icloud.com/shared/album/REPLACE_WITH_TRIPS_TOKEN"
+  #   mode: keep

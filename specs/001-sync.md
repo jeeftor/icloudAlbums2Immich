@@ -1,0 +1,32 @@
+# One-way album sync
+
+## Source and media
+
+- Dispatch classic `https://www.icloud.com/sharedalbum/#…` URLs to Shared Streams and `https://photos.icloud.com/shared/album/…` URLs to anonymous CloudKit. Apple credentials are unnecessary.
+- A successful classic read requires an explicit photo inventory and resolution of the selected resource URLs for every item. Follow the Apple partition move and batch URL requests.
+- A successful CloudKit read requires an anonymous token and zone, terminal pagination, and resolution of live asset records to masters and selected resources. The zone change feed may provide a full inventory when the query index is unavailable. A full feed starts without a prior sync token and applies tombstones in order.
+- Explicit empty inventories are valid. Missing records, unresolved assets, repeated cursors, truncation, expired or private shares, and malformed responses fail the read and block removals.
+- Prefer original resources when available, then the best suitable rendition by format and resolution. Preserve photos and standalone videos. Pair only motion resources identified by the source with their stills. Report a missing companion and import the still when the source identifies the Live Photo.
+- Upload motion before its still and pass the motion ID as `livePhotoVideoId`. Confirm a duplicate is compatible before reuse. Preserve existing links, and report incompatible duplicates. Retry interrupted transfers and reuse completed work.
+
+## State and reconciliation
+
+- Persist source IDs, source fingerprints, Immich asset and album IDs, membership ownership, run history, and resumable progress in SQLite. Store a SHA-256 hash of each complete album snapshot with items ordered by source ID and short-lived URLs excluded.
+- Use the configured ID as the managed album identity. Name the album `[iCloud] <name>` and put a source note and a stable marker in its description. Recover interrupted creation using the marker. An existing album with the same name alone does not establish identity. Source notes omit bearer-style album tokens.
+- Read current Immich membership on every run, including unchanged snapshots. Repair missing memberships and leave existing asset tags intact.
+- Default to `keep`. In `mirror`, detach vanished memberships only after two consecutive complete sync reads observe their absence. An incomplete read cannot authorize a removal. Preview never counts as a sync read.
+- Detach only memberships this tool attached, and only when no retained source entry references the asset. Attach replacement media before detaching superseded managed memberships. Use the album membership API for all detaches so media remains in the library. If ownership cannot be established after a crash, preserve the membership.
+
+## Acceptance
+
+- Fixtures cover both URL formats, album moves, pagination and truncation, expired links, empty and incomplete inventories, stable hashes, Live Photo pairing, and the still-only case.
+- Reconciliation tests cover interruption and retry, duplicate reuse and incompatibility, membership repair with unchanged hashes, preview, both removal modes, shared references, and replacement ordering.
+- Controlled live albums establish the actual resources visible through both public link formats.
+
+## Protocol references
+
+- [Classic Go rendition client](https://pkg.go.dev/github.com/Smiduweorc/monarchButterflyIcloud)
+- [Classic Shared Streams implementation](https://github.com/llun/blog/blob/master/libs/apple/webstream.ts)
+- [CloudKit enumeration and resource fields](https://github.com/jacob-booth/media-pull/blob/main/src/Providers/iCloudPublicAlbum.ps1)
+- [Two-format downloader and zone feed](https://github.com/Dillonmartine/Frameo-IcloudSync/blob/main/sync.py)
+- [Immich v3.4.2 OpenAPI](https://github.com/immich-app/immich/blob/v3.4.2/open-api/immich-openapi-specs.json)
