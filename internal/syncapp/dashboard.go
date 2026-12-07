@@ -18,6 +18,9 @@ var dashboardHTML string
 //go:embed favicon.png
 var favicon []byte
 
+//go:embed web.css
+var webCSS string
+
 var dashboardTemplate = template.Must(template.New("dashboard").Funcs(template.FuncMap{
 	"when": func(t time.Time) string {
 		if t.IsZero() {
@@ -33,6 +36,8 @@ type albumView struct {
 	Mode    string   `json:"mode"`
 	Latest  *Result  `json:"latest,omitempty"`
 	History []Result `json:"history,omitempty"`
+	// SourceURL is displayed only in the authenticated browser UI.
+	SourceURL string `json:"-"`
 }
 
 type pageView struct {
@@ -164,6 +169,10 @@ func (d *dashboard) handler() http.Handler {
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = w.Write(favicon)
 	})
+	mux.HandleFunc("GET /web.css", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		_, _ = w.Write([]byte(webCSS))
+	})
 	mux.HandleFunc("POST /preview", func(w http.ResponseWriter, r *http.Request) { d.action(w, r, true) })
 	mux.HandleFunc("POST /sync", func(w http.ResponseWriter, r *http.Request) { d.action(w, r, false) })
 	d.configRoutes(mux)
@@ -172,7 +181,7 @@ func (d *dashboard) handler() http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		mux.ServeHTTP(w, r)
 	})
@@ -273,7 +282,7 @@ func (d *dashboard) albumStatus(ctx context.Context) ([]albumView, error) {
 	defer s.close()
 	list := make([]albumView, 0, len(snapshot.config.Albums))
 	for _, a := range snapshot.config.Albums {
-		view := albumView{ID: a.ID, Name: a.Name, Mode: a.Mode}
+		view := albumView{ID: a.ID, Name: a.Name, Mode: a.Mode, SourceURL: a.URL}
 		view.History, err = s.history(ctx, a.ID)
 		if err != nil {
 			return nil, err
