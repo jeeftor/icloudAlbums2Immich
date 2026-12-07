@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/png"
 	"io"
 	"log/slog"
 	"net/http"
@@ -313,6 +314,29 @@ func TestDashboardActions(t *testing.T) {
 	d.wg.Wait()
 	if w := action("GET", "/", ""); w.Code != 200 || !strings.Contains(w.Body.String(), "1 uploaded") {
 		t.Fatalf("history: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// TestDashboardFavicon verifies that browsers can fetch the advertised icon.
+func TestDashboardFavicon(t *testing.T) {
+	e, _, _ := newFixture(t, "keep")
+	h := (&dashboard{engine: e, ctx: t.Context()}).handler()
+	page := httptest.NewRecorder()
+	h.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/", nil))
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `href="/favicon.png"`) {
+		t.Fatal("dashboard did not advertise the favicon")
+	}
+	icon := httptest.NewRecorder()
+	h.ServeHTTP(icon, httptest.NewRequest(http.MethodGet, "/favicon.png", nil))
+	if icon.Code != http.StatusOK || icon.Header().Get("Content-Type") != "image/png" {
+		t.Fatal("favicon response did not contain a PNG")
+	}
+	img, err := png.Decode(icon.Body)
+	if err != nil {
+		t.Fatalf("decode favicon: %v", err)
+	}
+	if img.Bounds().Dx() != 32 || img.Bounds().Dy() != 32 {
+		t.Fatalf("unexpected favicon dimensions: %v", img.Bounds())
 	}
 }
 

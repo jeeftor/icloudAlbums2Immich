@@ -66,3 +66,23 @@ jobs:
           docker restart icloud-sync-smoke
           curl --retry 10 --retry-delay 1 --retry-connrefused --fail --silent http://127.0.0.1:18080/ \
             | grep 'read iCloud album'
+      - name: Start the sample Compose service
+        env:
+          ICLOUD_SYNC_IMAGE: icloud-sync:smoke
+          PROXY_NETWORK: icloud-sync-example-proxy
+        run: |
+          cp config.example.yml config.yml
+          docker network create "$PROXY_NETWORK"
+          cleanup() {
+            docker compose -f compose.example.yml down
+            docker network rm "$PROXY_NETWORK"
+          }
+          trap cleanup EXIT
+          docker compose -f compose.example.yml config --quiet
+          docker compose -f compose.example.yml up -d --no-build --pull never
+          container=$(docker compose -f compose.example.yml ps -q icloud-albums)
+          ip=$(docker inspect --format '{{(index .NetworkSettings.Networks "icloud-sync-example-proxy").IPAddress}}' "$container")
+          curl --retry 10 --retry-delay 1 --retry-connrefused --fail --silent "http://$ip:8080/" \
+            | grep 'href="/favicon.png"'
+          curl --fail --silent "http://$ip:8080/favicon.png" --output "$RUNNER_TEMP/favicon.png"
+          cmp "$RUNNER_TEMP/favicon.png" internal/syncapp/favicon.png
