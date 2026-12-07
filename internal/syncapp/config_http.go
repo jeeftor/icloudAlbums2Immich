@@ -106,7 +106,7 @@ func (d *dashboard) configView() (configurationView, error) {
 		view.AlbumsEditable = writable
 	}
 	for _, album := range current.Albums {
-		view.Albums = append(view.Albums, albumView{ID: album.ID, Name: album.Name, Mode: album.Mode})
+		view.Albums = append(view.Albums, albumView{ID: album.ID, Name: album.Name, Mode: album.Mode, SourceURL: album.URL})
 	}
 	return view, nil
 }

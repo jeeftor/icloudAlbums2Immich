@@ -4,73 +4,91 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
-  <title>iCloud Albums to Immich</title>
-  <style>
-    :root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;--line:color-mix(in srgb,CanvasText 20%,Canvas)}
-    body{margin:0;background:Canvas;color:CanvasText}
-    main{max-width:62rem;margin:auto;padding:2rem max(1rem,5vw)}
-    h1,h2,h3{line-height:1.2;margin:.25rem 0}
-    h1{font-size:clamp(1.65rem,4vw,2.5rem)}
-    article,section.preview{border:1px solid var(--line);border-radius:.8rem;margin:1rem 0;padding:1rem}
-    header,.actions,.metrics{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1rem}
-    header{justify-content:space-between}
-    form,dl,dt,dd{margin:0}
-    .metrics dd{font-weight:650}
-    button{border:1px solid var(--line);border-radius:.4rem;padding:.5rem .8rem;font:inherit;cursor:pointer}
-    button.primary{background:#185ad4;color:#fff}
-    p{margin:.6rem 0}
-    details{margin-top:.6rem}
-    summary{cursor:pointer}
-    li{margin:.35rem 0}
-    .error{border-left:.25rem solid #c45639;padding-left:.7rem}
-  </style>
+  <link rel="stylesheet" href="/web.css">
+  <title>Dashboard · iCloud Albums to Immich</title>
 </head>
 <body>
-<main>
-  <nav aria-label="Main"><a href="/" aria-current="page">Dashboard</a> · <a href="/config">Configuration</a></nav>
-  <header><h1>iCloud Albums to Immich</h1>
+<header class="topbar">
+  <div class="shell topbar-inner">
+    <a class="brand" href="/"><img src="/favicon.png" alt="" width="30" height="30"> iCloud Albums to Immich</a>
+    <nav aria-label="Main"><a href="/" aria-current="page">Dashboard</a><a href="/config">Configuration</a></nav>
+  </div>
+</header>
+<main class="shell">
+  <section class="hero">
+    <div>
+      <h1>Dashboard</h1>
+      {{if .Next.IsZero}}<p>Automatic sync is disabled</p>{{else}}<p>Next scheduled run <strong>{{when .Next}}</strong></p>{{end}}
+    </div>
+    {{if .Albums}}
     <div class="actions">
       <form method="post" action="/preview"><button>Preview all</button></form>
       <form method="post" action="/sync"><button class="primary">Sync all now</button></form>
     </div>
-  </header>
-  {{if .Next.IsZero}}<p>Automatic sync is disabled</p>{{else}}<p>Next scheduled run <strong>{{when .Next}}</strong></p>{{end}}
-  {{if .Running}}<p role="status">Sync running</p>{{end}}
-  {{if .Error}}<p role="alert" class="error">{{.Error}}</p>{{end}}
+    {{end}}
+  </section>
+  {{if .Running}}<p class="notice notice-info" role="status">Sync running…</p>{{end}}
+  {{if .Error}}<p class="notice notice-error" role="alert">{{.Error}}</p>{{end}}
   {{if .Preview}}
-  <section class="preview">
-    <h2>Preview</h2>
+  <section class="panel preview">
+    <h2>Sync preview</h2>
     {{range .Preview}}
-    <p><strong>{{.AlbumID}}</strong> · {{.Planned}} to upload or attach · {{.Detached}} to detach</p>
-    {{with .AlbumRename}}<p>Rename Immich album from {{.From}} to {{.To}}</p>{{end}}
-    {{if .Error}}<p role="alert" class="error">{{.Error}}</p>{{end}}
-    {{range .Warnings}}<p>{{.}}</p>{{end}}
+    <div class="preview-row">
+      <p><strong>{{.AlbumID}}</strong> <span class="muted">{{.Planned}} to upload or attach · {{.Detached}} to detach</span></p>
+      {{with .AlbumRename}}<p>Rename Immich album from {{.From}} to {{.To}}</p>{{end}}
+      {{if .Error}}<p class="notice notice-error" role="alert">{{.Error}}</p>{{end}}
+      {{range .Warnings}}<p class="notice notice-warn">{{.}}</p>{{end}}
+    </div>
     {{end}}
   </section>
   {{end}}
-  {{range .Albums}}
-  <article>
-    <header><h2>{{.Name}}</h2>
-      <div class="actions">
-        <form method="post" action="/preview"><input type="hidden" name="album" value="{{.ID}}"><button>Preview</button></form>
-        <form method="post" action="/sync"><input type="hidden" name="album" value="{{.ID}}"><button class="primary">Sync Now</button></form>
+  <section aria-labelledby="albums-heading" class="album-section">
+    <div class="section-heading"><h2 id="albums-heading">Albums</h2><a class="text-link" href="/config#add-album">Manage albums</a></div>
+    <div class="album-grid">
+      {{range .Albums}}
+      <article class="panel album-card">
+        <div class="card-heading">
+          <h3>{{.Name}}</h3>
+          {{if not .Latest}}<span class="status">No runs yet</span>
+          {{else if .Latest.Error}}<span class="status status-error">Sync failed</span>
+          {{else if .Latest.Warnings}}<span class="status status-warn">Sync warning</span>
+          {{else}}<span class="status status-ok">Synced</span>{{end}}
+        </div>
+        <p class="album-meta">{{if eq .Mode "mirror"}}Mirror mode{{else}}Keep mode{{end}}{{if .Latest}} <span>·</span> Last run {{when .Latest.Finished}}{{end}}</p>
+        {{with .Latest}}
+        <dl class="metrics">
+          <div><dd>{{.Photos}}</dd><dt>Photos</dt></div>
+          <div><dd>{{.Videos}}</dd><dt>Videos</dt></div>
+          <div><dd>{{.LivePhotos}}</dd><dt>Live Photos</dt></div>
+        </dl>
+        {{if .Error}}<p class="notice notice-error" role="alert">{{.Error}}</p>{{end}}
+        {{range .Warnings}}<p class="notice notice-warn">{{.}}</p>{{end}}
+        {{end}}
+        <div class="card-actions">
+          <a class="text-link" href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer">Open in iCloud <span aria-hidden="true">↗</span></a>
+          <div class="actions">
+            <form method="post" action="/preview"><input type="hidden" name="album" value="{{.ID}}"><button>Preview</button></form>
+            <form method="post" action="/sync"><input type="hidden" name="album" value="{{.ID}}"><button class="soft">Sync now</button></form>
+          </div>
+        </div>
+        {{if .History}}
+        <details class="history">
+          <summary>Recent results</summary>
+          <ul>
+            {{range .History}}<li>{{when .Finished}} · {{.Uploaded}} uploaded · {{.Reused}} reused · {{.Attached}} attached · {{.Detached}} detached{{if .Error}} · {{.Error}}{{end}}</li>{{end}}
+          </ul>
+        </details>
+        {{end}}
+      </article>
+      {{else}}
+      <div class="panel empty">
+        <h3>No albums configured</h3>
+        <p>Add a public iCloud Shared Album to start syncing.</p>
+        <a class="button primary" href="/config#add-album">Add an album</a>
       </div>
-    </header>
-    <p>{{.Mode}} mode · {{if .Latest}}Last run {{when .Latest.Finished}}{{else}}No runs yet{{end}}</p>
-    {{with .Latest}}
-    <dl class="metrics"><div><dt>Photos</dt><dd>{{.Photos}}</dd></div><div><dt>Videos</dt><dd>{{.Videos}}</dd></div><div><dt>Live Photos</dt><dd>{{.LivePhotos}}</dd></div></dl>
-    {{if .Error}}<p role="alert" class="error">{{.Error}}</p>{{end}}
-    {{range .Warnings}}<p>{{.}}</p>{{end}}
-    {{end}}
-    {{if .History}}
-    <details><summary>Recent results</summary><ul>
-      {{range .History}}<li>{{when .Finished}} · {{.Uploaded}} uploaded · {{.Reused}} reused · {{.Attached}} attached · {{.Detached}} detached{{if .Error}} · {{.Error}}{{end}}</li>{{end}}
-    </ul></details>
-    {{end}}
-  </article>
-  {{else}}
-  <p>No albums configured. <a href="/config">Add an album in Configuration.</a></p>
-  {{end}}
+      {{end}}
+    </div>
+  </section>
 </main>
 </body>
 </html>

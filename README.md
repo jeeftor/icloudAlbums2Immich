@@ -44,7 +44,7 @@ Copy your existing `config.yml` to `config/config.yml`, preserve the album IDs, 
 
 ### Use a published image
 
-To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.3.1` in `.env`, then pull and start it.
+To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.4.0` in `.env`, then pull and start it.
 
 ```sh
 docker compose up -d --no-build --pull always
@@ -53,6 +53,8 @@ docker compose up -d --no-build --pull always
 ## Add more albums
 
 Use **Configuration** to add, rename, edit, or remove albums. The app saves changes to `/config/config.yml` and uses them for the next run. You can also edit the `albums` list directly in the mounted file. You can mix both link formats.
+
+Use **Open in iCloud** on either page to browse the album in Apple's gallery. In Configuration, expand **Show saved link** to copy the full share URL. **Preview** on the dashboard shows the changes the next sync would make.
 
 ```yaml
 albums:
@@ -93,7 +95,7 @@ Keep API keys and full album links out of version control. Local `.env`, `config
 
 ## Configuration REST API
 
-Use the authenticated reverse proxy for these routes. Read the current `ETag` from `GET /api/config` and send it in `If-Match` for each write. Read responses omit share URLs and credentials. Write bodies use `application/json`. A stale revision returns `412`, and an environment-owned setting returns `409`.
+Use the authenticated reverse proxy for these routes. Open **View JSON** in Configuration or request `GET /api/config` to see the effective configuration. Send the current `ETag` from that response in `If-Match` for each write. Read responses omit share URLs and credentials. Write bodies use `application/json`. A stale revision returns `412`, and an environment-owned setting returns `409`.
 
 | Request | Operation |
 | --- | --- |

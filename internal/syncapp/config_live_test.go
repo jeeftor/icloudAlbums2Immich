@@ -75,9 +75,14 @@ func TestLiveConfiguration(t *testing.T) {
 	}
 	page := configRequest(h, "GET", "/config", "", "", "")
 	original := configRequest(h, "GET", "/api/config", "", "", "")
-	if !strings.Contains(page.Body.String(), "Family") || bytes.Contains(page.Body.Bytes(), []byte(configLink)) ||
-		bytes.Contains(original.Body.Bytes(), []byte(configLink)) || bytes.Contains(original.Body.Bytes(), []byte("test-private-credential")) {
-		t.Fatal("expected a saved album and redacted credentials")
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Family") ||
+		!strings.Contains(page.Body.String(), `href="`+configLink+`" target="_blank" rel="noopener noreferrer"`) ||
+		!strings.Contains(page.Body.String(), `<p class="share-link">`+configLink+`</p>`) ||
+		bytes.Contains(page.Body.Bytes(), []byte("test-private-credential")) {
+		t.Fatal("the configuration page must expose the saved gallery link without the API key")
+	}
+	if bytes.Contains(original.Body.Bytes(), []byte(configLink)) || bytes.Contains(original.Body.Bytes(), []byte("test-private-credential")) {
+		t.Fatal("the configuration API exposed a share link or API key")
 	}
 	var saved configurationView
 	if err := json.Unmarshal(original.Body.Bytes(), &saved); err != nil || len(saved.Albums) != 1 {
@@ -85,8 +90,8 @@ func TestLiveConfiguration(t *testing.T) {
 	}
 	id := saved.Albums[0].ID
 	pathAPI := "/api/albums/" + id
-	if w := configRequest(h, "GET", pathAPI, "", "", ""); w.Code != 200 {
-		t.Fatalf("read album: %d", w.Code)
+	if w := configRequest(h, "GET", pathAPI, "", "", ""); w.Code != 200 || strings.Contains(w.Body.String(), configLink) {
+		t.Fatal("expected a redacted album response")
 	}
 	etag := original.Header().Get("ETag")
 	if w := configRequest(h, "PATCH", pathAPI, `{"name":"Renamed"}`, "", ""); w.Code != 428 {
@@ -127,13 +132,18 @@ func TestLiveConfiguration(t *testing.T) {
 // TestEnvironmentOwnsOverrides confirms the file is seeded once and shadowed without edits.
 func TestEnvironmentOwnsOverrides(t *testing.T) {
 	t.Setenv("SYNC_INTERVAL", "30m")
-	t.Setenv("ALBUMS_JSON", `[{"id":"seeded","name":"From environment","url":"`+configLink+`"}]`)
+	t.Setenv("ALBUMS_JSON", `[{"id":"seeded","name":"From environment","url":"`+replacementLink+`"}]`)
 	d, path := configuredDashboard(t)
 	before, err := os.ReadFile(path)
 	if err != nil || !bytes.Contains(before, []byte("seeded")) || bytes.Contains(before, []byte("test-private-credential")) {
 		t.Fatalf("bootstrap file: %v", err)
 	}
 	h := d.handler()
+	if w := configRequest(h, "GET", "/config", "", "", ""); w.Code != 200 ||
+		!strings.Contains(w.Body.String(), `href="`+replacementLink+`" target="_blank" rel="noopener noreferrer"`) ||
+		!strings.Contains(w.Body.String(), `<p class="share-link">`+replacementLink+`</p>`) {
+		t.Fatal("expected the saved gallery link for an environment-managed album")
+	}
 	etag := configRequest(h, "GET", "/api/config", "", "", "").Header().Get("ETag")
 	if w := configRequest(h, "PATCH", "/api/albums/seeded", `{"name":"Ignored"}`, etag, ""); w.Code != 409 {
 		t.Fatalf("environment-owned album edit: %d", w.Code)

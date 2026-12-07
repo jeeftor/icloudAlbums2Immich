@@ -4,111 +4,120 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
+  <link rel="stylesheet" href="/web.css">
   <title>Configuration · iCloud Albums to Immich</title>
-  <style>
-    :root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;--line:color-mix(in srgb,CanvasText 20%,Canvas)}
-    body{margin:0;background:Canvas;color:CanvasText}
-    main{max-width:62rem;margin:auto;padding:2rem max(1rem,5vw)}
-    nav{display:flex;gap:1rem}
-    h1,h2,h3{line-height:1.2}
-    section,article{border:1px solid var(--line);border-radius:.8rem;margin:1rem 0;padding:1rem}
-    dl{display:grid;grid-template-columns:minmax(9rem,1fr) 2fr;gap:.5rem 1rem}
-    dd{margin:0;overflow-wrap:anywhere}
-    small{display:inline-block;margin-inline-start:.5rem}
-    label{display:grid;gap:.25rem;flex:1 1 11rem}
-    input,select,button{padding:.42rem .65rem;border:1px solid var(--line);border-radius:.4rem;font:inherit}
-    input[type=url]{width:100%;box-sizing:border-box}
-    button{cursor:pointer}
-    button.primary{background:#185ad4;color:#fff}
-    .fields,.actions{display:flex;align-items:end;flex-wrap:wrap;gap:.65rem}
-    .source{opacity:.8}
-    .error{border-left:.25rem solid #c45639;padding-left:.7rem}
-  </style>
 </head>
 <body>
-<main>
-  <nav aria-label="Main"><a href="/">Dashboard</a><a href="/config" aria-current="page">Configuration</a></nav>
-  <h1>Configuration</h1>
-  {{if .Error}}<p role="alert" class="error">{{.Error}}</p>{{end}}
-  <section>
-    <h2>Settings</h2>
-    <dl>
-      {{range .Settings}}
-      <dt>{{.Label}}</dt>
-      <dd>{{if .Value}}{{.Value}}{{else}}—{{end}}
-        <small class="source">{{.Source}}{{if .Editable}}{{else}} · read-only{{end}}</small>
-      </dd>
-      {{end}}
-    </dl>
-    {{if .Interval.Editable}}
-    <form class="fields" method="post" action="/config">
-      <input type="hidden" name="action" value="interval">
-      <input type="hidden" name="revision" value="{{.Revision}}">
-      <label>Sync interval<input name="interval" value="{{.Interval.Value}}" required></label>
-      <button>Save interval</button>
-    </form>
-    <p>Enter a duration such as 1h or 30m. Enter 0 to disable automatic sync.</p>
-    {{end}}
-    {{if .AlbumPrefix.Editable}}
-    <form class="fields" method="post" action="/config">
-      <input type="hidden" name="action" value="prefix">
-      <input type="hidden" name="revision" value="{{.Revision}}">
-      <label>Album name prefix<input name="album_prefix" value="{{.AlbumPrefix.Value}}"></label>
-      <button>Save prefix</button>
-    </form>
-    <p>Leave blank to use the album name by itself. Existing Immich albums are renamed on their next sync.</p>
-    {{end}}
+<header class="topbar">
+  <div class="shell topbar-inner">
+    <a class="brand" href="/"><img src="/favicon.png" alt="" width="30" height="30"> iCloud Albums to Immich</a>
+    <nav aria-label="Main"><a href="/">Dashboard</a><a href="/config" aria-current="page">Configuration</a></nav>
+  </div>
+</header>
+<main class="shell">
+  <section class="hero">
+    <div><h1>Configuration</h1><p>Saved changes apply to the next sync.</p></div>
+    {{if .AlbumsEditable}}<a class="button primary" href="#add-album">Add album</a>{{end}}
   </section>
-  <section>
-    <h2>Albums</h2>
-    {{if eq .AlbumSource "environment"}}
-    <p>Read-only · Set by ALBUMS_JSON</p>
-    {{else if not .AlbumsEditable}}
-    <p>Read-only · Mount a writable configuration directory to edit albums here.</p>
-    {{end}}
-    {{range .Albums}}
-    <article>
-      <h3>{{.Name}}</h3>
-      <p><code>{{.ID}}</code> · {{.Mode}} mode</p>
-      {{if $.AlbumsEditable}}
-      <form class="fields" method="post" action="/config">
-        <input type="hidden" name="action" value="edit">
-        <input type="hidden" name="id" value="{{.ID}}">
-        <input type="hidden" name="revision" value="{{$.Revision}}">
-        <label>Name<input name="name" value="{{.Name}}" maxlength="255" required></label>
-        <label>Mode<select name="mode">
-          <option value="keep" {{if eq .Mode "keep"}}selected{{end}}>Keep</option>
-          <option value="mirror" {{if eq .Mode "mirror"}}selected{{end}}>Mirror</option>
-        </select></label>
-        <label>Replacement iCloud album link<input type="url" name="url" placeholder="Leave blank to keep the link" autocomplete="off"></label>
-        <button>Save album</button>
-      </form>
-      <details>
-        <summary>Remove album from sync</summary>
-        <p>The Immich album, its media, and sync history stay in place.</p>
-        <form method="post" action="/config">
-          <input type="hidden" name="action" value="remove">
-          <input type="hidden" name="id" value="{{.ID}}">
-          <input type="hidden" name="revision" value="{{$.Revision}}">
-          <button>Remove album</button>
+  {{if .Error}}<p class="notice notice-error" role="alert">{{.Error}}</p>{{end}}
+  <div class="config-layout">
+    <div class="config-main">
+      {{if .AlbumsEditable}}
+      <section id="add-album" class="panel add-panel">
+        <h2>Add album</h2>
+        <form class="add-form" method="post" action="/config">
+          <input type="hidden" name="action" value="add">
+          <input type="hidden" name="revision" value="{{.Revision}}">
+          <label class="wide">Public iCloud album link<input type="url" name="url" placeholder="https://www.icloud.com/sharedalbum/…" autocomplete="off" required></label>
+          <label>Name<input name="name" maxlength="255" required></label>
+          <label>Mode<select name="mode"><option value="keep">Keep</option><option value="mirror">Mirror</option></select></label>
+          <button class="primary">Add album</button>
         </form>
-      </details>
+      </section>
       {{end}}
-    </article>
-    {{else}}<p>No albums configured.</p>{{end}}
-    {{if .AlbumsEditable}}
-    <h3>Add album</h3>
-    <form class="fields" method="post" action="/config">
-      <input type="hidden" name="action" value="add">
-      <input type="hidden" name="revision" value="{{.Revision}}">
-      <label>Name<input name="name" maxlength="255" required></label>
-      <label>Public iCloud album link<input type="url" name="url" autocomplete="off" required></label>
-      <label>Mode<select name="mode"><option value="keep">Keep</option><option value="mirror">Mirror</option></select></label>
-      <button class="primary">Add album</button>
-    </form>
-    <p>Save your changes, then use Preview on the dashboard to check the next sync.</p>
-    {{end}}
-  </section>
+      <section aria-labelledby="albums-heading">
+        <div class="section-heading"><h2 id="albums-heading">Albums</h2></div>
+        {{if eq .AlbumSource "environment"}}
+        <p class="notice notice-info">Read-only · Set by ALBUMS_JSON</p>
+        {{else if not .AlbumsEditable}}
+        <p class="notice notice-info">Read-only · Mount a writable configuration directory to edit albums here.</p>
+        {{end}}
+        <div class="album-list">
+          {{range .Albums}}
+          <article class="panel config-album">
+            <div class="card-heading">
+              <div><h3>{{.Name}}</h3><p class="album-meta">{{if eq .Mode "mirror"}}Mirror mode{{else}}Keep mode{{end}}</p></div>
+              <a class="button" href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer">Open in iCloud <span aria-hidden="true">↗</span></a>
+            </div>
+            <details class="album-details">
+              <summary>Show saved link</summary>
+              <p class="share-link">{{.SourceURL}}</p>
+            </details>
+            {{if $.AlbumsEditable}}
+            <details class="album-details">
+              <summary>Edit album</summary>
+              <form class="edit-form" method="post" action="/config">
+                <input type="hidden" name="action" value="edit">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <input type="hidden" name="revision" value="{{$.Revision}}">
+                <label>Name<input name="name" value="{{.Name}}" maxlength="255" required></label>
+                <label>Mode<select name="mode">
+                  <option value="keep" {{if eq .Mode "keep"}}selected{{end}}>Keep</option>
+                  <option value="mirror" {{if eq .Mode "mirror"}}selected{{end}}>Mirror</option>
+                </select></label>
+                <label class="wide">Replacement iCloud album link<input type="url" name="url" placeholder="Leave blank to keep the link" autocomplete="off"></label>
+                <button class="soft">Save album</button>
+              </form>
+              <details class="remove-album">
+                <summary>Remove album from sync</summary>
+                <p class="muted">The Immich album, its media, and sync history stay in place.</p>
+                <form method="post" action="/config">
+                  <input type="hidden" name="action" value="remove">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <input type="hidden" name="revision" value="{{$.Revision}}">
+                  <button class="danger">Remove album</button>
+                </form>
+              </details>
+            </details>
+            {{end}}
+          </article>
+          {{else}}<div class="panel empty"><h3>No albums configured</h3></div>{{end}}
+        </div>
+      </section>
+    </div>
+    <section class="panel settings">
+      <div class="card-heading"><h2>Settings</h2><a class="text-link" href="/api/config">View JSON</a></div>
+      {{if .Interval.Editable}}
+      <form class="setting-form" method="post" action="/config">
+        <input type="hidden" name="action" value="interval">
+        <input type="hidden" name="revision" value="{{.Revision}}">
+        <label>Sync interval<input name="interval" value="{{.Interval.Value}}" aria-describedby="interval-help" required></label>
+        <p class="help" id="interval-help">Use 1h, 30m, or 0 to disable syncing.</p>
+        <button>Save interval</button>
+      </form>
+      {{end}}
+      {{if .AlbumPrefix.Editable}}
+      <form class="setting-form" method="post" action="/config">
+        <input type="hidden" name="action" value="prefix">
+        <input type="hidden" name="revision" value="{{.Revision}}">
+        <label>Album name prefix<input name="album_prefix" value="{{.AlbumPrefix.Value}}" aria-describedby="prefix-help"></label>
+        <p class="help" id="prefix-help">Leave blank to use the album name alone. Names update on the next sync.</p>
+        <button>Save prefix</button>
+      </form>
+      {{end}}
+      <details class="settings-details" {{if and (not .Interval.Editable) (not .AlbumPrefix.Editable)}}open{{end}}>
+        <summary>Effective configuration</summary>
+        <dl>
+          {{range .Settings}}
+          <div>
+            <dt>{{.Label}}</dt>
+            <dd>{{if .Value}}{{.Value}}{{else}}—{{end}} <small>{{.Source}}{{if not .Editable}} · read-only{{end}}</small></dd>
+          </div>
+          {{end}}
+        </dl>
+      </details>
+    </section>
+  </div>
 </main>
 </body>
 </html>

@@ -325,6 +325,10 @@ func TestDashboardActions(t *testing.T) {
 	if code := action("POST", "/sync", "https://other.example.org").Code; code != 403 {
 		t.Fatalf("cross-origin: %d", code)
 	}
+	if w := action("GET", "/", ""); w.Code != 200 ||
+		!strings.Contains(w.Body.String(), `href="`+e.cfg.Albums[0].URL+`" target="_blank" rel="noopener noreferrer"`) {
+		t.Fatal("dashboard did not link to the iCloud gallery with referrer privacy")
+	}
 	if w := action("POST", "/preview", e.cfg.PublicOrigin); w.Code != 200 || !strings.Contains(w.Body.String(), "1 to upload or attach") {
 		t.Fatalf("preview: %d", w.Code)
 	}
@@ -360,6 +364,23 @@ func TestDashboardFavicon(t *testing.T) {
 	}
 	if img.Bounds().Dx() != 32 || img.Bounds().Dy() != 32 {
 		t.Fatalf("unexpected favicon dimensions: %v", img.Bounds())
+	}
+}
+
+// TestDashboardStyles verifies the embedded stylesheet is served with the browser policy.
+func TestDashboardStyles(t *testing.T) {
+	d, _ := configuredDashboard(t)
+	handler := d.handler()
+	for _, path := range []string{"/", "/config"} {
+		w := configRequest(handler, http.MethodGet, path, "", "", "")
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `href="/web.css"`) ||
+			!strings.Contains(w.Header().Get("Content-Security-Policy"), "style-src 'self'") {
+			t.Fatalf("%s did not load its same-origin stylesheet", path)
+		}
+	}
+	w := configRequest(handler, http.MethodGet, "/web.css", "", "", "")
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/css; charset=utf-8" || w.Body.Len() == 0 {
+		t.Fatal("stylesheet did not return CSS")
 	}
 }
 
