@@ -1,0 +1,33 @@
+name: Live Apple album checks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-sync]
+    paths:
+      - internal/icloud/**
+      - .github/workflows/live-acceptance.yml
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    runs-on: ubuntu-latest
+    environment: live-acceptance
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Read and download controlled Apple album media
+        env:
+          ICLOUD_CLASSIC_ALBUM_URL: ${{ secrets.ICLOUD_CLASSIC_ALBUM_URL }}
+          ICLOUD_CLOUDKIT_ALBUM_URL: ${{ secrets.ICLOUD_CLOUDKIT_ALBUM_URL }}
+        run: |
+          if [ -z "$ICLOUD_CLASSIC_ALBUM_URL" ] && [ -z "$ICLOUD_CLOUDKIT_ALBUM_URL" ]; then
+            echo "Configure at least one album secret in the live-acceptance environment."
+            exit 1
+          fi
+          go test -v ./internal/icloud -run '^TestLivePublicAlbums$'
