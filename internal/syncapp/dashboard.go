@@ -167,7 +167,7 @@ func (d *dashboard) handler() http.Handler {
 	mux.HandleFunc("POST /preview", func(w http.ResponseWriter, r *http.Request) { d.action(w, r, true) })
 	mux.HandleFunc("POST /sync", func(w http.ResponseWriter, r *http.Request) { d.action(w, r, false) })
 	d.configRoutes(mux)
-	if d.engine.cfg.MCPToken != "" {
+	if d.engine.cfg.MCPToken != "" || d.engine.cfg.MCPAllowUnauthenticated {
 		mux.Handle("/mcp", d.mcpHandler())
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

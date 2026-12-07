@@ -5,7 +5,7 @@
 - The final Docker stage is `scratch`. Use a statically built Go binary with `CGO_ENABLED=0` and modernc SQLite. Copy the HTTPS trust bundle. Run directly as a non-root user with writable `/data`.
 - The Compose example builds the local image from a checkout by default and can select a published image through `ICLOUD_SYNC_IMAGE`. It joins the reverse proxy network without publishing a host port and provides outbound connectivity. Plain `make` prints available targets.
 - Mount the service's configuration directory at `/config` and serve with `--config /config/config.yml`. The non-root service creates a missing file from defaults and the current environment, including configured albums. API keys and MCP tokens stay in the environment. Allow an empty album list during setup. The CLI and the dashboard read the same file.
-- Apply explicit environment overrides above saved values without rewriting an existing file. Removing an override reveals the saved value. `ALBUMS_JSON` owns the entire album list when set. Keep the existing read-only file and environment-only deployments usable. Configuration edits can change the interval and album list. Listener, state directory, and Immich destination settings are set at startup.
+- Apply explicit environment overrides above saved values without rewriting an existing file. Removing an override reveals the saved value. `ALBUMS_JSON` owns the entire album list when set. `ALBUM_PREFIX` overrides `album_prefix`, including when set to an empty value. Keep the existing read-only file and environment-only deployments usable. Configuration edits can change the interval, album list, and name prefix. Listener, state directory, and Immich destination settings are set at startup.
 
 ## Acceptance
 

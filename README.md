@@ -38,7 +38,7 @@ Copy your existing `config.yml` to `config/config.yml`, preserve the album IDs, 
 
 ### Use a published image
 
-To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.1.0` in `.env`, then pull and start it.
+To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.2.0` in `.env`, then pull and start it.
 
 ```sh
 docker compose up -d --no-build --pull always
@@ -60,7 +60,7 @@ albums:
     mode: mirror
 ```
 
-The editor assigns IDs to new albums. Keep each `id` stable when renaming an existing album. A renamed album gets its new `[iCloud]` name on the next sync. A replacement public link with a different source gets a new ID. Removing an entry from Configuration stops future syncs and preserves the previous Immich album, media, and history.
+The editor assigns IDs to new albums. Keep each `id` stable when renaming an existing album. In **Configuration**, set the album name prefix or leave it blank to use the name by itself. The default is `[iCloud]`. Changes to the name or prefix rename the existing Immich album on its next sync. A replacement public link with a different source gets a new ID. Removing an entry from Configuration stops future syncs and preserves the previous Immich album, media, and history.
 
 - **keep**, the default, retains memberships for photos and videos that disappear from the source.
 - **mirror** waits for two complete reads before detaching a vanished membership created by the sync. Manually added memberships and the underlying Immich library assets are preserved. Private, expired, or incomplete source reads block detachment.
@@ -77,8 +77,11 @@ Environment values override saved values and appear as read-only in Configuratio
 | `data_dir` | `DATA_DIR` | `/data` |
 | `port` | `PORT` | `8080` |
 | `sync_interval` | `SYNC_INTERVAL` | `1h` |
+| `album_prefix` | `ALBUM_PREFIX` | `[iCloud]` |
 | `public_origin` | `PUBLIC_ORIGIN` | Origin derived from the request |
 | `albums` | `ALBUMS_JSON` | Empty list during setup |
+
+An explicit `ALBUM_PREFIX=` removes the prefix and locks the setting in the editor.
 
 Keep API keys and full album links out of version control. Local `.env`, `config/`, `config.yml`, and `compose.yml` are Git-ignored. Back up your mounted configuration directory with the state volume.
 
@@ -89,7 +92,7 @@ Use the authenticated reverse proxy for these routes. Read the current `ETag` fr
 | Request | Operation |
 | --- | --- |
 | `GET /api/config` | Read effective settings, provenance, and album summaries |
-| `PATCH /api/config` | Update the schedule with `{"sync_interval":"30m"}` |
+| `PATCH /api/config` | Update `sync_interval`, `album_prefix`, or both |
 | `GET /api/albums` | List albums |
 | `GET /api/albums/{id}` | Read an album summary |
 | `POST /api/albums` | Create an album with `name`, `url`, and optional `mode` |
@@ -100,7 +103,12 @@ A missing or blank URL in an update preserves the existing link. The mutation re
 
 ## MCP
 
-Set `MCP_TOKEN` to a separate random token and recreate the container to enable the endpoint. Connect your MCP client over Streamable HTTP at your dashboard URL followed by `/mcp`. Configure the client to send `Authorization: Bearer <MCP_TOKEN>` and allow the client through your proxy. The tools are `list_albums`, `get_sync_status`, `get_run_history`, and `preview_sync`.
+Connect your MCP client over Streamable HTTP at your dashboard URL followed by `/mcp`. The tools are `list_albums`, `get_sync_status`, `get_run_history`, and `preview_sync`.
+
+- For token access, set `MCP_TOKEN` to a separate random token and configure the client to send `Authorization: Bearer <MCP_TOKEN>`.
+- For a LAN-only deployment, leave `MCP_TOKEN` unset and set `MCP_ALLOW_UNAUTHENTICATED=true`. The app accepts private IP and loopback peers. When using a reverse proxy, restrict `/mcp` to your private network at the proxy because the app sees the proxy's address. A configured token always takes precedence.
+
+Recreate the container with `docker compose up -d` after changing these variables.
 
 ## Run from the command line
 

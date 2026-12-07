@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,6 +36,7 @@ type configurationView struct {
 	AlbumSource    string        `json:"album_source"`
 	AlbumsEditable bool          `json:"albums_editable"`
 	Interval       settingView   `json:"-"`
+	AlbumPrefix    settingView   `json:"-"`
 }
 
 type configPage struct {
@@ -81,13 +83,21 @@ func (d *dashboard) configView() (configurationView, error) {
 		Key: "sync_interval", Label: "Sync interval", Value: current.Interval.String(), Source: sourceOf("sync_interval", "SYNC_INTERVAL"),
 		Editable: writable && !supplied("SYNC_INTERVAL"),
 	}
+	_, prefixOverridden := os.LookupEnv("ALBUM_PREFIX")
+	view.AlbumPrefix = settingView{
+		Key: "album_prefix", Label: "Album name prefix", Value: current.albumPrefix(),
+		Source: sourceOf("album_prefix", ""), Editable: writable && !prefixOverridden,
+	}
+	if prefixOverridden {
+		view.AlbumPrefix.Source = "environment"
+	}
 	view.Settings = []settingView{
 		{Key: "immich_url", Label: "Immich URL", Value: startup.ImmichURL, Source: sourceOf("immich_url", "IMMICH_URL")},
 		{Key: "public_origin", Label: "Dashboard origin", Value: startup.PublicOrigin, Source: sourceOf("public_origin", "PUBLIC_ORIGIN")},
 		{Key: "port", Label: "HTTP port", Value: strconv.Itoa(startup.Port), Source: sourceOf("port", "PORT")},
 		{Key: "data_dir", Label: "State directory", Value: startup.DataDir, Source: sourceOf("data_dir", "DATA_DIR")},
 		{Key: "immich_api_key", Label: "Immich API key", Value: "Configured", Source: "environment"},
-		view.Interval,
+		view.Interval, view.AlbumPrefix,
 	}
 	if _, overridden := lookupAlbumsEnv(); overridden {
 		view.AlbumSource = "environment"
@@ -129,11 +139,16 @@ func (d *dashboard) formConfig(w http.ResponseWriter, r *http.Request) {
 	name, link, mode := r.PostForm.Get("name"), r.PostForm.Get("url"), r.PostForm.Get("mode")
 	edit := configChange{
 		action: r.PostForm.Get("action"), id: r.PostForm.Get("id"),
-		album:    albumInput{Name: &name, URL: &link, Mode: &mode},
-		interval: r.PostForm.Get("interval"),
+		album: albumInput{Name: &name, URL: &link, Mode: &mode},
 	}
 	switch edit.action {
-	case "interval", "add", "edit", "remove":
+	case "interval":
+		interval := r.PostForm.Get("interval")
+		edit.action, edit.settings.Interval = "settings", &interval
+	case "prefix":
+		prefix := r.PostForm.Get("album_prefix")
+		edit.action, edit.settings.AlbumPrefix = "settings", &prefix
+	case "add", "edit", "remove":
 	default:
 		http.Error(w, "unknown configuration action", http.StatusBadRequest)
 		return
@@ -184,12 +199,8 @@ func (d *dashboard) writeConfigAPI(w http.ResponseWriter, r *http.Request) {
 	var inputErr error
 	switch {
 	case r.URL.Path == "/api/config":
-		edit.action = "interval"
-		var settings struct {
-			Interval string `json:"sync_interval"`
-		}
-		inputErr = readJSON(w, r, &settings)
-		edit.interval = settings.Interval
+		edit.action = "settings"
+		inputErr = readJSON(w, r, &edit.settings)
 	case r.Method == http.MethodDelete:
 		edit.action = "remove"
 	default:
@@ -218,7 +229,7 @@ func (d *dashboard) writeConfigAPI(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if edit.action == "interval" {
+	if edit.action == "settings" {
 		writeJSON(w, http.StatusOK, view)
 		return
 	}

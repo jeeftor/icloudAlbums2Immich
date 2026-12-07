@@ -49,6 +49,15 @@
     </form>
     <p>Enter a duration such as 1h or 30m. Enter 0 to disable automatic sync.</p>
     {{end}}
+    {{if .AlbumPrefix.Editable}}
+    <form class="fields" method="post" action="/config">
+      <input type="hidden" name="action" value="prefix">
+      <input type="hidden" name="revision" value="{{.Revision}}">
+      <label>Album name prefix<input name="album_prefix" value="{{.AlbumPrefix.Value}}"></label>
+      <button>Save prefix</button>
+    </form>
+    <p>Leave blank to use the album name by itself. Existing Immich albums are renamed on their next sync.</p>
+    {{end}}
   </section>
   <section>
     <h2>Albums</h2>

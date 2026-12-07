@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -30,7 +31,7 @@ type mcpResults struct {
 	Error string   `json:"error,omitempty"`
 }
 
-// mcpHandler serves read-only tools using a credential scoped to this endpoint.
+// mcpHandler serves read-only tools for authenticated or explicitly LAN-only clients.
 func (d *dashboard) mcpHandler() http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "icloudAlbums2Immich"}, nil)
 	mcp.AddTool(server, readTool("list_albums", "List configured albums and sync modes."), func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, mcpAlbums, error) {
@@ -75,10 +76,21 @@ func (d *dashboard) mcpHandler() http.Handler {
 	stream := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
 		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 16 << 10,
 	})
-	token := sha256.Sum256([]byte(d.engine.cfg.MCPToken))
+	cfg := d.engine.cfg
+	token := sha256.Sum256([]byte(cfg.MCPToken))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !d.validOrigin(r, false) {
 			http.Error(w, "invalid origin", http.StatusForbidden)
+			return
+		}
+		if cfg.MCPToken == "" && cfg.MCPAllowUnauthenticated {
+			peer, err := netip.ParseAddrPort(r.RemoteAddr)
+			addr := peer.Addr().Unmap()
+			if err != nil || (!addr.IsPrivate() && !addr.IsLoopback()) {
+				http.Error(w, "private network peer required", http.StatusForbidden)
+				return
+			}
+			stream.ServeHTTP(w, r)
 			return
 		}
 		auth := r.Header.Values("Authorization")

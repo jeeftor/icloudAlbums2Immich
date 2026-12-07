@@ -12,7 +12,9 @@ services:
       DATA_DIR:
       PORT:
       ALBUMS_JSON:
+      ALBUM_PREFIX:
       MCP_TOKEN:
+      MCP_ALLOW_UNAUTHENTICATED:
     volumes:
       - type: bind
         source: ./config

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,15 +26,19 @@ type Album struct {
 
 // Config holds validated runtime settings.
 type Config struct {
-	ImmichURL    string        `mapstructure:"immich_url"`
-	APIKey       string        `mapstructure:"-"`
-	MCPToken     string        `mapstructure:"-"`
-	DataDir      string        `mapstructure:"data_dir"`
-	Port         int           `mapstructure:"port"`
-	PublicOrigin string        `mapstructure:"public_origin"`
-	Interval     time.Duration `mapstructure:"sync_interval"`
-	Albums       []Album       `mapstructure:"albums"`
+	ImmichURL               string        `mapstructure:"immich_url"`
+	APIKey                  string        `mapstructure:"-"`
+	MCPToken                string        `mapstructure:"-"`
+	MCPAllowUnauthenticated bool          `mapstructure:"-"`
+	DataDir                 string        `mapstructure:"data_dir"`
+	Port                    int           `mapstructure:"port"`
+	PublicOrigin            string        `mapstructure:"public_origin"`
+	Interval                time.Duration `mapstructure:"sync_interval"`
+	AlbumPrefix             *string       `mapstructure:"album_prefix"`
+	Albums                  []Album       `mapstructure:"albums"`
 }
+
+const defaultAlbumPrefix = "[iCloud]"
 
 var albumID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 var envSettings = []string{"immich_url", "data_dir", "port", "public_origin", "sync_interval"}
@@ -78,6 +83,16 @@ func decodeConfig(raw []byte) (Config, error) {
 	}
 	cfg.APIKey = os.Getenv("IMMICH_API_KEY")
 	cfg.MCPToken = os.Getenv("MCP_TOKEN")
+	if value, ok := os.LookupEnv("ALBUM_PREFIX"); ok {
+		cfg.AlbumPrefix = &value
+	}
+	if raw := os.Getenv("MCP_ALLOW_UNAUTHENTICATED"); raw != "" {
+		allow, err := strconv.ParseBool(raw)
+		if err != nil {
+			return cfg, errors.New("MCP_ALLOW_UNAUTHENTICATED must be a boolean")
+		}
+		cfg.MCPAllowUnauthenticated = allow
+	}
 	if albumsOverride {
 		if err := json.Unmarshal([]byte(albumsEnvironment), &cfg.Albums); err != nil || cfg.Albums == nil {
 			return cfg, errors.New("ALBUMS_JSON must be a JSON array of albums")
@@ -96,6 +111,14 @@ func decodeConfig(raw []byte) (Config, error) {
 		return cfg, err
 	}
 	return cfg, nil
+}
+
+// albumPrefix returns the effective prefix, preserving an explicit empty setting.
+func (c Config) albumPrefix() string {
+	if c.AlbumPrefix == nil {
+		return defaultAlbumPrefix
+	}
+	return strings.TrimSpace(*c.AlbumPrefix)
 }
 
 // lookupAlbumsEnv treats an explicitly empty override as supplied and invalid.

@@ -34,7 +34,12 @@ type configChange struct {
 	action   string
 	id       string
 	album    albumInput
-	interval string
+	settings settingsInput
+}
+
+type settingsInput struct {
+	Interval    *string `json:"sync_interval"`
+	AlbumPrefix *string `json:"album_prefix"`
 }
 
 type albumInput struct {
@@ -83,6 +88,7 @@ func (s *configStore) seed() error {
 	data, err := yaml.Marshal(map[string]any{
 		"immich_url": cfg.ImmichURL, "public_origin": cfg.PublicOrigin,
 		"port": cfg.Port, "data_dir": cfg.DataDir, "sync_interval": cfg.Interval.String(), "albums": cfg.Albums,
+		"album_prefix": cfg.albumPrefix(),
 	})
 	if err != nil {
 		return err
@@ -135,15 +141,8 @@ func (s *configStore) update(revision string, edit configChange) (string, error)
 
 	var id string
 	var data []byte
-	if edit.action == "interval" {
-		if supplied("SYNC_INTERVAL") {
-			return "", errEnvOverride
-		}
-		interval, err := time.ParseDuration(edit.interval)
-		if err != nil || interval < 0 {
-			return "", errors.New("enter a non-negative duration such as 1h, 30m, or 0")
-		}
-		data, err = editYAML(current.raw, "sync_interval", interval.String())
+	if edit.action == "settings" {
+		data, err = editSettings(current.raw, edit.settings)
 		if err != nil {
 			return "", err
 		}
@@ -168,7 +167,7 @@ func (s *configStore) update(revision string, edit configChange) (string, error)
 	if err := writeConfigFile(s.path, data, true); err != nil {
 		return "", fmt.Errorf("persist configuration: %w", err)
 	}
-	if edit.action == "interval" {
+	if edit.settings.Interval != nil {
 		select {
 		case <-s.changed:
 		default:
@@ -176,6 +175,33 @@ func (s *configStore) update(revision string, edit configChange) (string, error)
 		s.changed <- next.Interval
 	}
 	return id, nil
+}
+
+// editSettings prepares a single YAML update for the requested live settings.
+func editSettings(data []byte, settings settingsInput) ([]byte, error) {
+	if settings.Interval == nil && settings.AlbumPrefix == nil {
+		return nil, errors.New("provide at least one setting")
+	}
+	if settings.Interval != nil {
+		if supplied("SYNC_INTERVAL") {
+			return nil, errEnvOverride
+		}
+		interval, err := time.ParseDuration(*settings.Interval)
+		if err != nil || interval < 0 {
+			return nil, errors.New("enter a non-negative duration such as 1h, 30m, or 0")
+		}
+		data, err = editYAML(data, "sync_interval", interval.String())
+		if err != nil {
+			return nil, err
+		}
+	}
+	if settings.AlbumPrefix != nil {
+		if _, set := os.LookupEnv("ALBUM_PREFIX"); set {
+			return nil, errEnvOverride
+		}
+		return editYAML(data, "album_prefix", strings.TrimSpace(*settings.AlbumPrefix))
+	}
+	return data, nil
 }
 
 // editAlbums applies a create, update, or remove operation to a copy of the list.
