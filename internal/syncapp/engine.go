@@ -235,6 +235,7 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 	if err != nil {
 		return fmt.Errorf("read iCloud album: %w", err)
 	}
+	r.InventoryRead = true
 	stage("Counting iCloud media", 0, len(items))
 	present := make(map[string]bool)
 	for _, i := range items {

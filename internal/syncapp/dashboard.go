@@ -45,17 +45,23 @@ var pageFunctions = template.FuncMap{
 
 var dashboardTemplate = template.Must(template.New("dashboard").Funcs(pageFunctions).Parse(dashboardHTML))
 
+type inventoryView struct {
+	Result
+	FromPreview bool
+}
+
 type albumView struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	Mode       string     `json:"mode"`
-	Latest     *Result    `json:"latest,omitempty"`
-	History    []Result   `json:"history,omitempty"`
-	RetryAt    *time.Time `json:"retry_at,omitempty"`
-	SourceURL  string     `json:"-"`
-	SourceKind string     `json:"-"`
-	TargetName string     `json:"-"`
-	ImmichLink string     `json:"-"`
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Mode       string         `json:"mode"`
+	Latest     *Result        `json:"latest,omitempty"`
+	History    []Result       `json:"history,omitempty"`
+	RetryAt    *time.Time     `json:"retry_at,omitempty"`
+	SourceURL  string         `json:"-"`
+	SourceKind string         `json:"-"`
+	TargetName string         `json:"-"`
+	ImmichLink string         `json:"-"`
+	Inventory  *inventoryView `json:"-"`
 }
 
 // viewAlbum projects a validated album for the browser and redacted APIs.
@@ -300,6 +306,18 @@ func (d *dashboard) render(w http.ResponseWriter, r *http.Request, status int, p
 		page.Error = err.Error()
 		status = http.StatusServiceUnavailable
 	}
+	for _, result := range preview {
+		if !result.InventoryRead {
+			continue
+		}
+		for i := range page.Albums {
+			album := &page.Albums[i]
+			if album.ID == result.AlbumID && (album.Inventory == nil || !result.Finished.Before(album.Inventory.Finished)) {
+				album.Inventory = &inventoryView{Result: result, FromPreview: true}
+				break
+			}
+		}
+	}
 	if page.Active != nil && page.Active.Scope != "" && !slices.ContainsFunc(page.Albums, func(a albumView) bool {
 		return a.ID == page.Active.Scope
 	}) {
@@ -349,6 +367,12 @@ func (d *dashboard) albumStatus(ctx context.Context) ([]albumView, error) {
 		}
 		if len(view.History) > 0 {
 			view.Latest = &view.History[0]
+		}
+		for _, result := range view.History {
+			if result.inventoryAvailable() {
+				view.Inventory = &inventoryView{Result: result}
+				break
+			}
 		}
 		list = append(list, view)
 	}

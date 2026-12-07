@@ -49,6 +49,7 @@ type Result struct {
 	Photos        int
 	Videos        int
 	LivePhotos    int
+	InventoryRead bool `json:",omitempty"`
 	MissingMotion int
 	Uploaded      int
 	Reused        int
@@ -60,6 +61,11 @@ type Result struct {
 	RetryAt       *time.Time   `json:",omitempty"`
 	Error         string
 	Warnings      []string
+}
+
+// inventoryAvailable recognizes measured counts, including older persisted runs.
+func (r Result) inventoryAvailable() bool {
+	return r.InventoryRead || r.Photos+r.Videos+r.LivePhotos > 0 || (r.Error == "" && !r.Stopped)
 }
 
 type stateStore struct{ db *sql.DB }

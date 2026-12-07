@@ -385,6 +385,56 @@ func TestDashboardActions(t *testing.T) {
 	}
 }
 
+// TestDashboardInventory separates verified counts from a previously failed sync.
+func TestDashboardInventory(t *testing.T) {
+	e, source, _ := newFixture(t, "keep")
+	ctx := t.Context()
+	old := time.Date(2026, 1, 2, 15, 4, 5, 0, time.UTC)
+	store, err := openState(ctx, e.cfg.DataDir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const failure = "read iCloud album: Apple returned HTTP 509"
+	err = store.record(ctx, Result{AlbumID: "test", Started: old, Finished: old.Add(time.Second), Error: failure})
+	store.close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := (&dashboard{engine: e, ctx: ctx}).handler()
+	request := func(method, path string) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(method, "http://dashboard.example.org"+path, strings.NewReader("album=test"))
+		r.Header.Set("Origin", "http://dashboard.example.org")
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s %s returned %d", method, path, w.Code)
+		}
+		return w.Body.String()
+	}
+	page := request(http.MethodGet, "/")
+	if !strings.Contains(page, "iCloud inventory unavailable") || strings.Contains(page, `<dl class="metrics">`) {
+		t.Fatal("failed legacy run was rendered as a measured empty inventory")
+	}
+	source.items = icloud.Snapshot{photo("one", "one.jpg"), photo("two", "two.jpg"), photo("three", "three.jpg")}
+	page = request(http.MethodPost, "/preview")
+	for _, expected := range []string{"Last sync failed", failure, "iCloud inventory · Previewed", "3 to upload or attach", "<dd>3</dd><dt>Photos</dt>"} {
+		if !strings.Contains(page, expected) {
+			t.Fatalf("preview response missing %q", expected)
+		}
+	}
+	if logs := request(http.MethodGet, "/logs"); !strings.Contains(logs, failure) || strings.Count(logs, `<article class="panel">`) != 1 {
+		t.Fatal("preview changed the saved sync history")
+	}
+	source.items = icloud.Snapshot{}
+	runOK(t, e, false)
+	page = request(http.MethodGet, "/")
+	if !strings.Contains(page, "iCloud inventory · From sync ending") || !strings.Contains(page, "<dd>0</dd><dt>Photos</dt>") {
+		t.Fatal("verified empty inventory did not display its counts")
+	}
+}
+
 // TestDashboardFavicon verifies that browsers can fetch the advertised icon.
 func TestDashboardFavicon(t *testing.T) {
 	e, _, _ := newFixture(t, "keep")

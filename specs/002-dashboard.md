@@ -1,12 +1,13 @@
 # Dashboard
 
 - Serve an embedded dashboard over HTTP. Per-album status includes photos, standalone videos, Live Photos, last and next run, recent results, and errors.
+- Show the latest available iCloud inventory counts separately from the last sync outcome. Label counts with the completion time of the preview or sync that read them. A failed or stopped read without counts does not represent an empty album. A verified empty inventory shows zero counts.
 - Serve the dashboard favicon from the same origin as an embedded PNG.
 - Use a shared, responsive theme for Dashboard and Configuration, with light and dark modes, visible keyboard focus, and clear per-album status. Keep Add album above the configured album list, with expandable editing for existing albums.
 - Show the running build version in the footer of both pages. Match the value reported by the CLI.
 - Preview reads the current source and destination and displays planned media changes and the current and proposed names for an existing album that would be renamed. It does not upload, create or rename albums, change memberships, persist results, or advance the removal counter.
 - Label this action Preview sync and show an immediate pending state while the browser waits for the result. Disable duplicate run actions during a preview and bring the result into view when it finishes. Plain form submission remains available with scripts disabled.
-- Show the next eligible retry time on the album card after Apple throttles it. A failed preview explains the error and marks planned changes and counts unavailable. A Classic preview compares inventory and saved state without verifying temporary download links.
+- Show the next eligible retry time on the album card after Apple throttles it. A failed preview explains the error and marks planned changes unavailable. Show inventory counts when the source read succeeded. A Classic preview compares inventory and saved state without verifying temporary download links.
 - Display live activity for dashboard previews and background syncs. A single-album run appears inside its album card. An all-album run shows the current album above the list. Show the actual stage and elapsed time, with resolved Classic media links and processed sync items where totals are available. Preview preserves media state and run history. Apple throttling can save an operational cooldown.
 - Offer Stop sync for the active background run, including a scheduled run. A same-origin POST identifies the exact run it is stopping. Keep the worker occupied until cancellation and cleanup finish. Leave work already applied in place so the next run can resume.
 - Provide a Logs tab with recent persisted sync results across all albums, including stopped runs. Show timestamps, durations, counts, warnings, and errors. Preview results are never recorded.
@@ -31,6 +32,7 @@
 - Verify that the dashboard destination name reflects the default, edited, and cleared prefix, and that both link formats are labeled on both pages.
 - Verify that the Immich link uses the browser-facing base URL and the saved destination ID. Verify that a missing base URL or destination ID hides the link.
 - Verify in a browser that a slow preview shows progress immediately, prevents duplicate requests, and displays the result or a recoverable error.
+- Verify that a stored failure from an older release cannot display zero inventory counts as though verified. A new preview shows its counts while the card and Logs retain the last sync outcome.
 - Verify that activity changes as the worker reads iCloud, checks Immich, and reconciles media. Verify single-album placement, batch placement, and updated item counts.
 - Verify Stop sync rejects wrong origins and stale run IDs, waits for a clean stop, records the outcome in Logs, and allows a subsequent sync to reuse completed work.
 - Verify MCP tool discovery, authentication, status, history, and preview through a standard client.
