@@ -211,10 +211,23 @@ func TestAlbumPrefixRenamesExistingAlbum(t *testing.T) {
 		t.Fatalf("saved settings: %v", err)
 	}
 	albumID := remote.album.ID
+	events := len(remote.events)
+	preview := configRequest(h, "POST", "/preview", "", "", d.engine.cfg.PublicOrigin)
+	if preview.Code != 200 || !strings.Contains(preview.Body.String(), "Rename Immich album from [iCloud] Family to Photos Family") ||
+		!strings.Contains(preview.Body.String(), "0 to upload or attach") {
+		t.Fatalf("rename-only preview: %d %s", preview.Code, preview.Body)
+	}
+	if len(remote.events) != events || remote.album.AlbumName != "[iCloud] Family" {
+		t.Fatal("preview changed the Immich album")
+	}
 	results, err := d.engine.Run(t.Context(), "", false)
 	if err != nil || len(results) != 1 || results[0].Uploaded != 0 || results[0].Attached != 0 ||
 		remote.album.ID != albumID || remote.album.AlbumName != "Photos Family" {
 		t.Fatalf("rename changed identity or assets: %+v %v", results, err)
+	}
+	preview = configRequest(h, "POST", "/preview", "", "", d.engine.cfg.PublicOrigin)
+	if preview.Code != 200 || strings.Contains(preview.Body.String(), "Rename Immich album") {
+		t.Fatalf("unchanged name preview: %d %s", preview.Code, preview.Body)
 	}
 	t.Setenv("ALBUM_PREFIX", "")
 	view, err := d.configView()

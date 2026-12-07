@@ -27,6 +27,7 @@
 - Reconciliation tests cover interruption and retry, duplicate reuse and incompatibility, membership repair with unchanged hashes, preview, both removal modes, shared references, and replacement ordering.
 - Verify that unchanged renditions, shared renditions, and membership repairs avoid media downloads. Verify that a changed source cannot detach memberships inherited from another album.
 - Verify that changing or clearing the prefix renames the same Immich album without uploading media again.
+- Verify that Preview reports the current and proposed names of an existing managed album when it would be renamed, including when there are no media changes. Preview leaves its name and saved sync state intact.
 - Controlled live albums establish the actual resources visible through both public link formats.
 
 ## Protocol references

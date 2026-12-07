@@ -35,6 +35,12 @@ type albumState struct {
 	Owned          map[string]bool
 }
 
+// AlbumRename records the current and proposed Immich album names in a preview.
+type AlbumRename struct {
+	From string
+	To   string
+}
+
 // Result describes an actual run or an in-memory preview.
 type Result struct {
 	AlbumID       string
@@ -49,6 +55,7 @@ type Result struct {
 	Attached      int
 	Detached      int
 	Planned       int
+	AlbumRename   *AlbumRename `json:",omitempty"`
 	Error         string
 	Warnings      []string
 }

@@ -250,17 +250,21 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 		return fmt.Errorf("read Immich membership: %w", err)
 	}
 	state.MembershipHash = membershipHash(members)
+	rename := album.ID != "" && album.AlbumName != name
 	if preview {
+		if rename {
+			r.AlbumRename = &AlbumRename{From: album.AlbumName, To: name}
+		}
 		previewChanges(items, state, members, r)
 		return nil
 	}
 	if previousHash == state.Hash && previousMembership == state.MembershipHash &&
-		previousMode == a.Mode && previousAlbum == album.ID && album.ID != "" && album.AlbumName == name &&
+		previousMode == a.Mode && previousAlbum == album.ID && album.ID != "" && !rename &&
 		fullyReconciled(items, state, members) {
 		r.Reused = len(items)
 		return nil
 	}
-	if album.ID == "" || album.AlbumName != name {
+	if album.ID == "" || rename {
 		album, err = e.remote.writeAlbum(ctx, album.ID, name, description)
 		if err != nil {
 			return fmt.Errorf("write managed Immich album: %w", err)

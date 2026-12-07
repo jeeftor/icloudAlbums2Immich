@@ -17,6 +17,7 @@ func TestMCPReadOnlyTools(t *testing.T) {
 	e, source, remote := newFixture(t, "keep")
 	source.items = icloud.Snapshot{photo("first", "first.jpg")}
 	runOK(t, e, false)
+	remote.album.AlbumName = "Old album name"
 	source.items = append(source.items, photo("second", "second.jpg"))
 	d := &dashboard{engine: e, ctx: t.Context()}
 	if w := configRequest(d.handler(), "GET", "/mcp", "", "", ""); w.Code != 404 {
@@ -79,8 +80,9 @@ func TestMCPReadOnlyTools(t *testing.T) {
 		if err != nil || strings.Contains(string(body), "icloud.com") || strings.Contains(string(body), e.cfg.MCPToken) {
 			t.Fatalf("%s exposed private configuration", name)
 		}
-		if name == "preview_sync" && !strings.Contains(string(body), `"Planned":1`) {
-			t.Fatalf("preview did not plan the new album item: %s", body)
+		if name == "preview_sync" && (!strings.Contains(string(body), `"Planned":1`) ||
+			!strings.Contains(string(body), `"AlbumRename":{"From":"Old album name","To":"[iCloud] Family"}`)) {
+			t.Fatalf("preview did not plan the new item and album rename: %s", body)
 		}
 	}
 	if len(remote.events) != before {
