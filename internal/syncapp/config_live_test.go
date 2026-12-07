@@ -76,6 +76,7 @@ func TestLiveConfiguration(t *testing.T) {
 	page := configRequest(h, "GET", "/config", "", "", "")
 	original := configRequest(h, "GET", "/api/config", "", "", "")
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Family") ||
+		!strings.Contains(page.Body.String(), "Classic iCloud · Mirror mode") ||
 		!strings.Contains(page.Body.String(), `href="`+configLink+`" target="_blank" rel="noopener noreferrer"`) ||
 		!strings.Contains(page.Body.String(), `<p class="share-link">`+configLink+`</p>`) ||
 		bytes.Contains(page.Body.Bytes(), []byte("test-private-credential")) {
@@ -141,8 +142,13 @@ func TestEnvironmentOwnsOverrides(t *testing.T) {
 	h := d.handler()
 	if w := configRequest(h, "GET", "/config", "", "", ""); w.Code != 200 ||
 		!strings.Contains(w.Body.String(), `href="`+replacementLink+`" target="_blank" rel="noopener noreferrer"`) ||
-		!strings.Contains(w.Body.String(), `<p class="share-link">`+replacementLink+`</p>`) {
-		t.Fatal("expected the saved gallery link for an environment-managed album")
+		!strings.Contains(w.Body.String(), `<p class="share-link">`+replacementLink+`</p>`) ||
+		!strings.Contains(w.Body.String(), "CloudKit iCloud · Keep mode") ||
+		!strings.Contains(w.Body.String(), `class="setting-tag source-environment">Environment`) ||
+		!strings.Contains(w.Body.String(), `class="setting-tag setting-read-only">Read-only`) ||
+		!strings.Contains(w.Body.String(), `class="setting-tag source-file">File`) ||
+		!strings.Contains(w.Body.String(), `class="setting-tag setting-editable">Editable`) {
+		t.Fatal("expected the gallery link, format, and setting badges for an environment-managed album")
 	}
 	etag := configRequest(h, "GET", "/api/config", "", "", "").Header().Get("ETag")
 	if w := configRequest(h, "PATCH", "/api/albums/seeded", `{"name":"Ignored"}`, etag, ""); w.Code != 409 {
@@ -221,6 +227,10 @@ func TestAlbumPrefixRenamesExistingAlbum(t *testing.T) {
 		t.Fatalf("saved settings: %v", err)
 	}
 	albumID := remote.album.ID
+	if w := configRequest(h, "GET", "/", "", "", ""); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), "<strong>Photos Family</strong>") {
+		t.Fatal("dashboard must show the planned destination before renaming")
+	}
 	events := len(remote.events)
 	preview := configRequest(h, "POST", "/preview", "", "", d.engine.cfg.PublicOrigin)
 	if preview.Code != 200 || !strings.Contains(preview.Body.String(), "Rename Immich album from [iCloud] Family to Photos Family") ||
@@ -246,6 +256,10 @@ func TestAlbumPrefixRenamesExistingAlbum(t *testing.T) {
 	}
 	if w := configRequest(h, "PATCH", "/api/config", `{"album_prefix":"Blocked"}`, strconv.Quote(view.Revision), ""); w.Code != 409 {
 		t.Fatalf("editing an overridden prefix: %d", w.Code)
+	}
+	if w := configRequest(h, "GET", "/", "", "", ""); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), "<strong>Family</strong>") {
+		t.Fatal("dashboard must show the planned destination without a prefix")
 	}
 	if _, err := d.engine.Run(t.Context(), "", false); err != nil || remote.album.AlbumName != "Family" || !remote.members["asset-1"] {
 		t.Fatalf("cleared prefix should preserve membership: %q, %v", remote.album.AlbumName, err)

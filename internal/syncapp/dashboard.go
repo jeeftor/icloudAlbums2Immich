@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jeeftor/icloudAlbums2Immich/internal/icloud"
 )
 
 //go:embed dashboard.html
@@ -21,6 +23,9 @@ var favicon []byte
 //go:embed web.css
 var webCSS string
 
+//go:embed web.js
+var webJS string
+
 var dashboardTemplate = template.Must(template.New("dashboard").Funcs(template.FuncMap{
 	"when": func(t time.Time) string {
 		if t.IsZero() {
@@ -31,13 +36,24 @@ var dashboardTemplate = template.Must(template.New("dashboard").Funcs(template.F
 }).Parse(dashboardHTML))
 
 type albumView struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Mode    string   `json:"mode"`
-	Latest  *Result  `json:"latest,omitempty"`
-	History []Result `json:"history,omitempty"`
-	// SourceURL is displayed only in the authenticated browser UI.
-	SourceURL string `json:"-"`
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Mode       string   `json:"mode"`
+	Latest     *Result  `json:"latest,omitempty"`
+	History    []Result `json:"history,omitempty"`
+	SourceURL  string   `json:"-"`
+	SourceKind string   `json:"-"`
+	TargetName string   `json:"-"`
+}
+
+// viewAlbum projects a validated album for the browser and redacted APIs.
+func viewAlbum(a Album, prefix string) albumView {
+	format, _, _ := icloud.ParseLink(a.URL)
+	if format == "Shared Streams" {
+		format = "Classic"
+	}
+	return albumView{ID: a.ID, Name: a.Name, Mode: a.Mode, SourceURL: a.URL,
+		SourceKind: format, TargetName: a.immichName(prefix)}
 }
 
 type pageView struct {
@@ -46,11 +62,13 @@ type pageView struct {
 	Next    time.Time
 	Running bool
 	Error   string
+	Version string
 }
 
 type dashboard struct {
 	engine  *Engine
 	ctx     context.Context
+	version string
 	mu      sync.Mutex
 	next    time.Time
 	working bool
@@ -58,7 +76,7 @@ type dashboard struct {
 }
 
 // Serve initializes the status database and runs the dashboard and scheduler.
-func (e *Engine) Serve(ctx context.Context) error {
+func (e *Engine) Serve(ctx context.Context, version string) error {
 	store, err := openState(ctx, e.cfg.DataDir, false)
 	if err != nil {
 		return err
@@ -66,7 +84,7 @@ func (e *Engine) Serve(ctx context.Context) error {
 	store.close()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	d := &dashboard{engine: e, ctx: ctx}
+	d := &dashboard{engine: e, ctx: ctx, version: version}
 	if e.cfg.Interval > 0 {
 		d.next = time.Now().Add(e.cfg.Interval)
 	}
@@ -173,6 +191,10 @@ func (d *dashboard) handler() http.Handler {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		_, _ = w.Write([]byte(webCSS))
 	})
+	mux.HandleFunc("GET /web.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = w.Write([]byte(webJS))
+	})
 	mux.HandleFunc("POST /preview", func(w http.ResponseWriter, r *http.Request) { d.action(w, r, true) })
 	mux.HandleFunc("POST /sync", func(w http.ResponseWriter, r *http.Request) { d.action(w, r, false) })
 	d.configRoutes(mux)
@@ -181,7 +203,7 @@ func (d *dashboard) handler() http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		mux.ServeHTTP(w, r)
 	})
@@ -251,7 +273,7 @@ func (d *dashboard) validOrigin(r *http.Request, required bool) bool {
 // render builds a fresh dashboard from persisted run history.
 func (d *dashboard) render(w http.ResponseWriter, r *http.Request, status int, preview []Result, message string) {
 	d.mu.Lock()
-	page := pageView{Next: d.next, Running: d.working, Preview: preview, Error: message}
+	page := pageView{Next: d.next, Running: d.working, Preview: preview, Error: message, Version: d.version}
 	d.mu.Unlock()
 	var err error
 	page.Albums, err = d.albumStatus(r.Context())
@@ -281,8 +303,9 @@ func (d *dashboard) albumStatus(ctx context.Context) ([]albumView, error) {
 	}
 	defer s.close()
 	list := make([]albumView, 0, len(snapshot.config.Albums))
+	prefix := snapshot.config.albumPrefix()
 	for _, a := range snapshot.config.Albums {
-		view := albumView{ID: a.ID, Name: a.Name, Mode: a.Mode, SourceURL: a.URL}
+		view := viewAlbum(a, prefix)
 		view.History, err = s.history(ctx, a.ID)
 		if err != nil {
 			return nil, err

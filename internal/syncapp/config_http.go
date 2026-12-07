@@ -41,7 +41,8 @@ type configurationView struct {
 
 type configPage struct {
 	configurationView
-	Error string
+	Error   string
+	Version string
 }
 
 // configRoutes registers the dashboard forms and the JSON configuration API.
@@ -106,7 +107,7 @@ func (d *dashboard) configView() (configurationView, error) {
 		view.AlbumsEditable = writable
 	}
 	for _, album := range current.Albums {
-		view.Albums = append(view.Albums, albumView{ID: album.ID, Name: album.Name, Mode: album.Mode, SourceURL: album.URL})
+		view.Albums = append(view.Albums, viewAlbum(album, view.AlbumPrefix.Value))
 	}
 	return view, nil
 }
@@ -120,7 +121,7 @@ func (d *dashboard) renderConfig(w http.ResponseWriter, r *http.Request, status 
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if err := configTemplate.Execute(w, configPage{configurationView: view, Error: message}); err != nil {
+	if err := configTemplate.Execute(w, configPage{configurationView: view, Error: message, Version: d.version}); err != nil {
 		d.engine.log.Error("configuration page render failed", "error", err)
 	}
 }

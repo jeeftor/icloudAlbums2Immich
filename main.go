@@ -45,7 +45,7 @@ func command(logger *slog.Logger) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return engine.Serve(cmd.Context())
+		return engine.Serve(cmd.Context(), version)
 	}})
 	return root
 }
