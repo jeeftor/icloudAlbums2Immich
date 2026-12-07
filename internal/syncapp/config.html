@@ -105,7 +105,16 @@
         <button>Save prefix</button>
       </form>
       {{end}}
-      <details class="settings-details" {{if and (not .Interval.Editable) (not .AlbumPrefix.Editable)}}open{{end}}>
+      {{if .ImmichPublicURL.Editable}}
+      <form class="setting-form" method="post" action="/config">
+        <input type="hidden" name="action" value="immich_public_url">
+        <input type="hidden" name="revision" value="{{.Revision}}">
+        <label>Immich web URL<input type="url" name="immich_public_url" value="{{.ImmichPublicURL.Value}}" placeholder="https://immich.example.org" aria-describedby="immich-url-help"></label>
+        <p class="help" id="immich-url-help">Use the address you open in a browser. Leave blank to hide album links.</p>
+        <button>Save Immich web URL</button>
+      </form>
+      {{end}}
+      <details class="settings-details" {{if and (not .Interval.Editable) (not .AlbumPrefix.Editable) (not .ImmichPublicURL.Editable)}}open{{end}}>
         <summary>Effective configuration</summary>
         <dl>
           {{range .Settings}}

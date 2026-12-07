@@ -174,6 +174,62 @@ func TestEnvironmentOwnsOverrides(t *testing.T) {
 	}
 }
 
+// TestImmichWebLink uses the saved destination and the effective browser URL.
+func TestImmichWebLink(t *testing.T) {
+	d, path := configuredDashboard(t)
+	fixture, source, _ := newFixture(t, "keep")
+	d.engine.remote, d.engine.source, d.engine.apple = fixture.remote, source, fixture.apple
+	source.items = icloud.Snapshot{photo("fixture", "first.jpg")}
+	h := d.handler()
+	revision := configRequest(h, "GET", "/api/config", "", "", "").Header().Get("ETag")
+	created := configRequest(h, "POST", "/api/albums", `{"name":"Family","url":"`+configLink+`"}`, revision, "")
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create fixture album: %d", created.Code)
+	}
+	bad := configRequest(h, "PATCH", "/api/config", `{"immich_public_url":"https://user:secret@example.org"}`, created.Header().Get("ETag"), "")
+	if bad.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("accepted a URL with credentials: %d", bad.Code)
+	}
+	form := url.Values{
+		"action": {"immich_public_url"}, "revision": {strings.Trim(created.Header().Get("ETag"), `"`)},
+		"immich_public_url": {"https://photos.example.org/immich/"},
+	}
+	if w := configRequest(h, "POST", "/config", form.Encode(), "", d.engine.cfg.PublicOrigin); w.Code != http.StatusSeeOther {
+		t.Fatalf("save browser URL: %d %s", w.Code, w.Body)
+	}
+	current, err := LoadConfig(path)
+	if err != nil || current.ImmichPublicURL != "https://photos.example.org/immich/" || current.ImmichURL != "https://immich.example.org" {
+		t.Fatalf("the browser URL did not persist independently: %v", err)
+	}
+	page := configRequest(h, "GET", "/", "", "", "")
+	if page.Code != http.StatusOK || strings.Contains(page.Body.String(), "Open in Immich") {
+		t.Fatal("destination link appeared before the album ID was known")
+	}
+	if _, err := d.engine.Run(t.Context(), "", false); err != nil {
+		t.Fatalf("sync fixture: %v", err)
+	}
+	page = configRequest(h, "GET", "/", "", "", "")
+	if !strings.Contains(page.Body.String(), `href="https://photos.example.org/immich/albums/album"`) {
+		t.Fatal("destination link did not use the saved browser URL and Immich ID")
+	}
+	t.Setenv("IMMICH_PUBLIC_URL", "https://override.example.org")
+	read := configRequest(h, "GET", "/api/config", "", "", "")
+	if w := configRequest(h, "PATCH", "/api/config", `{"immich_public_url":""}`, read.Header().Get("ETag"), ""); w.Code != http.StatusConflict {
+		t.Fatalf("web URL is environment-owned: %d", w.Code)
+	}
+	if w := configRequest(h, "GET", "/", "", "", ""); !strings.Contains(w.Body.String(), `href="https://override.example.org/albums/album"`) {
+		t.Fatal("destination link ignored the environment override")
+	}
+	t.Setenv("IMMICH_PUBLIC_URL", "")
+	cleared := configRequest(h, "PATCH", "/api/config", `{"immich_public_url":""}`, read.Header().Get("ETag"), "")
+	if cleared.Code != http.StatusOK {
+		t.Fatalf("clear saved browser URL: %d %s", cleared.Code, cleared.Body)
+	}
+	if w := configRequest(h, "GET", "/", "", "", ""); strings.Contains(w.Body.String(), "Open in Immich") {
+		t.Fatal("destination link remained after clearing the browser URL")
+	}
+}
+
 // TestRunUsesSavedAlbums verifies that edits change the running engine's next preview.
 func TestRunUsesSavedAlbums(t *testing.T) {
 	d, _ := configuredDashboard(t)

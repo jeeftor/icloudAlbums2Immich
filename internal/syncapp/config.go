@@ -35,6 +35,7 @@ func (a Album) immichName(prefix string) string {
 // Config holds validated runtime settings.
 type Config struct {
 	ImmichURL               string        `mapstructure:"immich_url"`
+	ImmichPublicURL         string        `mapstructure:"immich_public_url"`
 	APIKey                  string        `mapstructure:"-"`
 	MCPToken                string        `mapstructure:"-"`
 	MCPAllowUnauthenticated bool          `mapstructure:"-"`
@@ -49,7 +50,7 @@ type Config struct {
 const defaultAlbumPrefix = "[iCloud]"
 
 var albumID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
-var envSettings = []string{"immich_url", "data_dir", "port", "public_origin", "sync_interval"}
+var envSettings = []string{"immich_url", "immich_public_url", "data_dir", "port", "public_origin", "sync_interval"}
 
 // LoadConfig reads the saved file and applies explicit environment overrides.
 func LoadConfig(file string) (Config, error) {
@@ -108,6 +109,10 @@ func decodeConfig(raw []byte) (Config, error) {
 	}
 	if !validHTTPURL(cfg.ImmichURL, false) || strings.TrimSpace(cfg.APIKey) == "" {
 		return cfg, errors.New("an Immich HTTP(S) URL and IMMICH_API_KEY are required")
+	}
+	cfg.ImmichPublicURL = strings.TrimSpace(cfg.ImmichPublicURL)
+	if cfg.ImmichPublicURL != "" && !validHTTPURL(cfg.ImmichPublicURL, false) {
+		return cfg, errors.New("enter a browser-facing Immich HTTP(S) URL without credentials, a query, or a fragment")
 	}
 	if cfg.DataDir == "" || cfg.Port < 1 || cfg.Port > 65535 || cfg.Interval < 0 {
 		return cfg, errors.New("invalid data directory, port, or sync interval")
