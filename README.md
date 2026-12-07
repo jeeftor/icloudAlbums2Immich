@@ -44,11 +44,13 @@ Copy your existing `config.yml` to `config/config.yml`, preserve the album IDs, 
 
 ### Use a published image
 
-To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.8.1` in `.env`, then pull and start it.
+To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.8.2` in `.env`, then pull and start it.
 
 ```sh
 docker compose up -d --no-build --pull always
 ```
+
+The first dashboard startup entry in `docker compose logs icloud-albums` shows the running build as `version=...`.
 
 ## Add more albums
 

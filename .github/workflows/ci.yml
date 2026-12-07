@@ -86,6 +86,7 @@ jobs:
           ip=$(docker inspect --format '{{(index .NetworkSettings.Networks "icloud-sync-example-proxy").IPAddress}}' "$container")
           curl --retry 10 --retry-delay 1 --retry-connrefused --fail --silent "http://$ip:8080/" \
             --output "$RUNNER_TEMP/dashboard.html"
+          docker logs "$container" 2>&1 | sed -n '1p' | grep -F 'msg="dashboard listening" version=v0.0.0-ci'
           grep -F 'href="/favicon.png"' "$RUNNER_TEMP/dashboard.html"
           grep -F 'Version <span>v0.0.0-ci</span>' "$RUNNER_TEMP/dashboard.html"
           curl --fail --silent "http://$ip:8080/favicon.png" --output "$RUNNER_TEMP/favicon.png"
