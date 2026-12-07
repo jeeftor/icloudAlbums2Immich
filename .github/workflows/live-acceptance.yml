@@ -46,7 +46,6 @@ jobs:
           DB_PASSWORD=acceptancefixture
           DB_USERNAME=postgres
           DB_DATABASE_NAME=immich
-          IMMICH_TELEMETRY_INCLUDE=none
           CONFIG
           docker compose up -d --wait --wait-timeout 180 database redis
           docker compose up -d immich-server
