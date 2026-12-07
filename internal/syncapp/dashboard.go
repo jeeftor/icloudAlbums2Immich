@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,14 +28,22 @@ var webCSS string
 //go:embed web.js
 var webJS string
 
-var dashboardTemplate = template.Must(template.New("dashboard").Funcs(template.FuncMap{
+var pageFunctions = template.FuncMap{
 	"when": func(t time.Time) string {
 		if t.IsZero() {
 			return "—"
 		}
 		return t.UTC().Format("2006-01-02 15:04:05 UTC")
 	},
-}).Parse(dashboardHTML))
+	"duration": func(start, end time.Time) string {
+		if start.IsZero() || end.Before(start) {
+			return "—"
+		}
+		return end.Sub(start).Round(time.Second).String()
+	},
+}
+
+var dashboardTemplate = template.Must(template.New("dashboard").Funcs(pageFunctions).Parse(dashboardHTML))
 
 type albumView struct {
 	ID         string   `json:"id"`
@@ -62,7 +71,7 @@ type pageView struct {
 	Albums  []albumView
 	Preview []Result
 	Next    time.Time
-	Running bool
+	Active  *runActivity
 	Error   string
 	Version string
 }
@@ -73,7 +82,7 @@ type dashboard struct {
 	version string
 	mu      sync.Mutex
 	next    time.Time
-	working bool
+	active  *runActivity
 	wg      sync.WaitGroup
 }
 
@@ -160,23 +169,24 @@ func (d *dashboard) waitForSchedule(interval time.Duration, changes <-chan time.
 
 // start schedules a background sync if the worker is idle.
 func (d *dashboard) start(id string) bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.ctx.Err() != nil || !d.engine.mu.TryLock() {
+	run, ctx := d.beginActivity(d.ctx, id, false)
+	if run == nil {
 		return false
 	}
-	d.working = true
-	d.wg.Add(1)
 	go func() {
-		defer d.wg.Done()
-		_, err := d.engine.run(d.ctx, id, false)
-		if err != nil && d.ctx.Err() == nil {
+		defer d.finishActivity(run)
+		results, err := d.runActivity(ctx, run)
+		if errors.Is(context.Cause(ctx), errSyncStopped) {
+			if !slices.ContainsFunc(results, func(r Result) bool { return r.Stopped }) {
+				d.recordRunOutcome(ctx, Result{AlbumID: id, Started: run.Started, Finished: time.Now(), Stopped: true})
+			}
+			d.engine.log.Info("sync stopped", "album", id)
+		} else if err != nil && d.ctx.Err() == nil {
+			if len(results) == 0 {
+				d.recordRunOutcome(ctx, Result{AlbumID: id, Started: run.Started, Finished: time.Now(), Error: err.Error()})
+			}
 			d.engine.log.Error("sync failed", "error", err)
 		}
-		d.mu.Lock()
-		d.working = false
-		d.engine.mu.Unlock()
-		d.mu.Unlock()
 	}()
 	return true
 }
@@ -199,6 +209,11 @@ func (d *dashboard) handler() http.Handler {
 	})
 	mux.HandleFunc("POST /preview", func(w http.ResponseWriter, r *http.Request) { d.action(w, r, true) })
 	mux.HandleFunc("POST /sync", func(w http.ResponseWriter, r *http.Request) { d.action(w, r, false) })
+	mux.HandleFunc("POST /stop", d.stopSync)
+	mux.HandleFunc("GET /api/run", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, d.activitySnapshot())
+	})
+	mux.HandleFunc("GET /logs", d.renderLogs)
 	d.configRoutes(mux)
 	if d.engine.cfg.MCPToken != "" || d.engine.cfg.MCPAllowUnauthenticated {
 		mux.Handle("/mcp", d.mcpHandler())
@@ -244,7 +259,7 @@ func (d *dashboard) action(w http.ResponseWriter, r *http.Request, preview bool)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	results, err := d.engine.Run(r.Context(), id, true)
+	results, err := d.preview(r.Context(), id)
 	switch {
 	case errors.Is(err, errBusy):
 		d.render(w, r, http.StatusConflict, nil, err.Error())
@@ -275,18 +290,21 @@ func (d *dashboard) validOrigin(r *http.Request, required bool) bool {
 // render builds a fresh dashboard from persisted run history.
 func (d *dashboard) render(w http.ResponseWriter, r *http.Request, status int, preview []Result, message string) {
 	d.mu.Lock()
-	page := pageView{Next: d.next, Running: d.working, Preview: preview, Error: message, Version: d.version}
+	page := pageView{Next: d.next, Preview: preview, Error: message, Version: d.version}
 	d.mu.Unlock()
+	page.Active = d.activitySnapshot()
 	var err error
 	page.Albums, err = d.albumStatus(r.Context())
 	if err != nil {
 		page.Error = err.Error()
 		status = http.StatusServiceUnavailable
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if page.Running && r.Method == http.MethodGet {
-		w.Header().Set("Refresh", "3")
+	if page.Active != nil && page.Active.Scope != "" && !slices.ContainsFunc(page.Albums, func(a albumView) bool {
+		return a.ID == page.Active.Scope
+	}) {
+		page.Active.Scope = ""
 	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := dashboardTemplate.Execute(w, page); err != nil {
 		d.engine.log.Error("dashboard render failed", "error", err)

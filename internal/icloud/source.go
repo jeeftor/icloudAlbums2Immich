@@ -46,7 +46,15 @@ func (s Snapshot) Hash() string {
 
 // Client reads anonymous Apple Shared Album endpoints.
 type Client struct {
-	HTTP *http.Client
+	HTTP     *http.Client
+	Progress func(stage string, done, total int)
+}
+
+// progress reports inventory work when a caller supplied an observer.
+func (c Client) progress(stage string, done, total int) {
+	if c.Progress != nil {
+		c.Progress(stage, done, total)
+	}
 }
 
 var shareID = regexp.MustCompile(`^[a-zA-Z0-9_-]{10,128}$`)

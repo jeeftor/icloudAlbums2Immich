@@ -6,13 +6,14 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
   <link rel="stylesheet" href="/web.css">
   <script src="/web.js" defer></script>
+  {{if and .Active (not .Active.Preview)}}<noscript><meta http-equiv="refresh" content="3; url=/"></noscript>{{end}}
   <title>Dashboard · iCloud Albums to Immich</title>
 </head>
 <body>
 <header class="topbar">
   <div class="shell topbar-inner">
     <a class="brand" href="/"><img src="/favicon.png" alt="" width="30" height="30"> iCloud Albums to Immich</a>
-    <nav aria-label="Main"><a href="/" aria-current="page">Dashboard</a><a href="/config">Configuration</a></nav>
+    <nav aria-label="Main"><a href="/" aria-current="page">Dashboard</a><a href="/config">Configuration</a><a href="/logs">Logs</a></nav>
   </div>
 </header>
 <main class="shell">
@@ -28,8 +29,8 @@
     </div>
     {{end}}
   </section>
-  <p id="run-feedback" class="notice notice-info" role="status"></p>
-  {{if .Running}}<p class="notice notice-info pending" role="status">Sync is running. This page updates automatically.</p>{{end}}
+  <div id="batch-activity">{{if and .Active (not .Active.Scope)}}{{template "activity" .Active}}{{end}}</div>
+  <template id="activity-template">{{template "activity"}}</template>
   {{if .Error}}<p class="notice notice-error" role="alert" tabindex="-1">{{.Error}}</p>{{end}}
   {{if .Preview}}
   <section class="panel preview" id="sync-preview" tabindex="-1" aria-labelledby="preview-heading">
@@ -37,6 +38,7 @@
     {{range .Preview}}
     <div class="preview-row">
       <p><strong>{{.AlbumID}}</strong> <span class="muted">{{.Planned}} to upload or attach · {{.Detached}} to detach</span></p>
+      <p class="album-meta">{{.Photos}} photos · {{.Videos}} videos · {{.LivePhotos}} Live Photos</p>
       {{with .AlbumRename}}<p>Rename Immich album from {{.From}} to {{.To}}</p>{{end}}
       {{if .Error}}<p class="notice notice-error" role="alert">{{.Error}}</p>{{end}}
       {{range .Warnings}}<p class="notice notice-warn">{{.}}</p>{{end}}
@@ -48,10 +50,11 @@
     <div class="section-heading"><h2 id="albums-heading">Albums</h2><a class="text-link" href="/config#add-album">Manage albums</a></div>
     <div class="album-grid">
       {{range .Albums}}
-      <article class="panel album-card">
+      <article class="panel album-card" data-album="{{.ID}}">
         <div class="card-heading">
           <h3>{{.Name}}</h3>
           {{if not .Latest}}<span class="status">No runs yet</span>
+          {{else if .Latest.Stopped}}<span class="status status-warn">Stopped</span>
           {{else if .Latest.Error}}<span class="status status-error">Sync failed</span>
           {{else if .Latest.Warnings}}<span class="status status-warn">Sync warning</span>
           {{else}}<span class="status status-ok">Synced</span>{{end}}
@@ -67,6 +70,7 @@
         {{if .Error}}<p class="notice notice-error" role="alert">{{.Error}}</p>{{end}}
         {{range .Warnings}}<p class="notice notice-warn">{{.}}</p>{{end}}
         {{end}}
+        <div class="album-activity">{{if and $.Active (eq $.Active.Scope .ID)}}{{template "activity" $.Active}}{{end}}</div>
         <div class="card-actions">
           <div class="actions">
             <a class="text-link" href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer">Open in iCloud <span aria-hidden="true">↗</span></a>
@@ -81,7 +85,7 @@
         <details class="history">
           <summary>Recent results</summary>
           <ul>
-            {{range .History}}<li>{{when .Finished}} · {{.Uploaded}} uploaded · {{.Reused}} reused · {{.Attached}} attached · {{.Detached}} detached{{if .Error}} · {{.Error}}{{end}}</li>{{end}}
+            {{range .History}}<li>{{when .Finished}} · {{.Uploaded}} uploaded · {{.Reused}} reused · {{.Attached}} attached · {{.Detached}} detached{{if .Stopped}} · Stopped{{end}}{{if .Error}} · {{.Error}}{{end}}</li>{{end}}
           </ul>
         </details>
         {{end}}
@@ -99,3 +103,15 @@
 {{if .Version}}<footer class="shell app-footer">Version <span>{{.Version}}</span></footer>{{end}}
 </body>
 </html>
+{{define "activity"}}
+<div class="activity notice notice-info" data-activity {{if .}}data-started="{{.Started.UnixMilli}}" data-preview="{{.Preview}}"{{else}}hidden{{end}}>
+  <div>
+    <p class="pending" data-stage role="status">{{if .}}{{if .Stopping}}Stopping sync…{{else}}{{.Stage}}{{end}}{{end}}</p>
+    <p class="activity-details"><span data-work>{{if .}}{{if and .Album (not .Scope)}}{{.Album}} · {{end}}{{if .Total}}{{.Done}} of {{.Total}} items · {{end}}{{end}}</span><span data-elapsed></span></p>
+  </div>
+  <form method="post" action="/stop" {{if or (not .) .Preview}}hidden{{end}}>
+    <input type="hidden" name="run_id" value="{{if .}}{{.ID}}{{end}}">
+    <button class="danger" {{if and . .Stopping}}disabled{{end}}>Stop sync</button>
+  </form>
+</div>
+{{end}}

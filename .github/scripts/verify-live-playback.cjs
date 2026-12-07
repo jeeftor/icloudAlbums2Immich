@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 
 async function verifyPlayback() {
   const targets = readFileSync(process.env.TEST_IMMICH_PLAYBACK_TARGETS, 'utf8').trim().split('\n');
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.TEST_IMMICH_BROWSER_CHANNEL });
   try {
     const context = await browser.newContext({ baseURL: process.env.TEST_IMMICH_URL, locale: 'en-US' });
     await context.request.post('/api/auth/login', {

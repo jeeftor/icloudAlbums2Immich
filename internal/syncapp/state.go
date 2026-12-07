@@ -56,6 +56,7 @@ type Result struct {
 	Detached      int
 	Planned       int
 	AlbumRename   *AlbumRename `json:",omitempty"`
+	Stopped       bool         `json:",omitempty"`
 	Error         string
 	Warnings      []string
 }
@@ -159,7 +160,20 @@ func (s stateStore) history(ctx context.Context, id string) ([]Result, error) {
 	if s.db == nil {
 		return nil, nil
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT result FROM runs WHERE album_id=? ORDER BY id DESC LIMIT 10", id)
+	return s.readResults(ctx, "SELECT result FROM runs WHERE album_id=? ORDER BY id DESC LIMIT 10", id)
+}
+
+// recentRuns returns the newest sync results, including removed albums.
+func (s stateStore) recentRuns(ctx context.Context) ([]Result, error) {
+	if s.db == nil {
+		return nil, nil
+	}
+	return s.readResults(ctx, "SELECT result FROM runs ORDER BY id DESC LIMIT 50")
+}
+
+// readResults decodes persisted sync results from a fixed query.
+func (s stateStore) readResults(ctx context.Context, query string, args ...any) ([]Result, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -113,6 +113,10 @@ button:hover, .button:hover { background: var(--soft); color: var(--ink); }
 .notice-info { color: var(--accent); background: var(--accent-soft); }
 .notice { padding: .65rem .85rem; margin-top: .85rem; border-radius: .6rem; font-size: .88rem; overflow-wrap: anywhere; }
 .notice:empty { display: none; }
+.activity { display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap; }
+.activity[hidden], .activity form[hidden] { display: none; }
+.activity [data-stage] { font-weight: 680; }
+.activity-details { margin-top: .2rem; font-size: .8rem; font-variant-numeric: tabular-nums; }
 .pending::before { display: inline-block; width: .8rem; height: .8rem; margin-right: .55rem; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; content: ""; vertical-align: -.1rem; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .pending::before { animation: none; } }

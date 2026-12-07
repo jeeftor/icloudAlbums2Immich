@@ -66,11 +66,14 @@ func (e *Engine) Run(ctx context.Context, albumID string, preview bool) ([]Resul
 		return nil, errBusy
 	}
 	defer e.mu.Unlock()
-	return e.run(ctx, albumID, preview)
+	return e.run(ctx, albumID, preview, nil)
 }
 
 // run executes under the worker slot and acquires the state directory writer lock.
-func (e *Engine) run(ctx context.Context, albumID string, preview bool) ([]Result, error) {
+func (e *Engine) run(ctx context.Context, albumID string, preview bool, report func(runUpdate)) ([]Result, error) {
+	if report == nil {
+		report = func(runUpdate) {}
+	}
 	cfg, err := e.configuration()
 	if err != nil {
 		return nil, err
@@ -109,7 +112,10 @@ func (e *Engine) run(ctx context.Context, albumID string, preview bool) ([]Resul
 			return results, errors.Join(failures, err)
 		}
 		r := Result{AlbumID: a.ID, Started: time.Now().UTC()}
-		if err := e.reconcile(ctx, store, a, cfg.config.albumPrefix(), preview, &r); err != nil {
+		err := e.reconcile(ctx, store, a, cfg.config.albumPrefix(), preview, &r, report)
+		if errors.Is(context.Cause(ctx), errSyncStopped) {
+			r.Stopped = true
+		} else if err != nil {
 			r.Error = err.Error()
 			failures = errors.Join(failures, fmt.Errorf("album %s: %w", a.ID, err))
 		}
@@ -178,7 +184,11 @@ func membershipHash(members map[string]bool) string {
 }
 
 // reconcile checkpoints a validated public inventory before repairing memberships.
-func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefix string, preview bool, r *Result) error {
+func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefix string, preview bool, r *Result, report func(runUpdate)) error {
+	stage := func(label string, done, total int) {
+		report(runUpdate{Album: a.Name, Stage: label, Done: done, Total: total})
+	}
+	stage("Reading iCloud album", 0, 0)
 	state, err := store.load(ctx, a.ID)
 	if err != nil {
 		return err
@@ -187,10 +197,16 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 	if state.SourceIdentity != "" && state.SourceIdentity != identity {
 		return errors.New("source changed for this album ID; configure it with a new ID")
 	}
-	items, err := e.source.Read(ctx, a.URL)
+	source := e.source
+	if client, ok := source.(icloud.Client); ok {
+		client.Progress = stage
+		source = client
+	}
+	items, err := source.Read(ctx, a.URL)
 	if err != nil {
 		return fmt.Errorf("read iCloud album: %w", err)
 	}
+	stage("Counting iCloud media", 0, len(items))
 	present := make(map[string]bool)
 	for _, i := range items {
 		present[i.ID] = true
@@ -234,6 +250,7 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 	marker := "icloudAlbums2Immich:" + a.ID
 	description := "Synced from an iCloud Shared Album (" + format + ").\n" + marker
 	name := a.immichName(prefix)
+	stage("Checking Immich album", 0, len(items))
 	album, err := e.remote.findAlbum(ctx, state.RemoteID, marker)
 	if err != nil {
 		return fmt.Errorf("find Immich album: %w", err)
@@ -247,6 +264,7 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 		return fmt.Errorf("read Immich membership: %w", err)
 	}
 	state.MembershipHash = membershipHash(members)
+	stage("Comparing iCloud and Immich", 0, len(items))
 	rename := album.ID != "" && album.AlbumName != name
 	if preview {
 		if rename {
@@ -278,7 +296,8 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 			reusable[item.MediaFingerprint] = item
 		}
 	}
-	for _, i := range items {
+	stage("Syncing media", 0, len(items))
+	for index, i := range items {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(failures, err)
 		}
@@ -286,6 +305,10 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 			failures = errors.Join(failures, err)
 			r.Warnings = append(r.Warnings, err.Error())
 		}
+		stage("Syncing media", index+1, len(items))
+	}
+	if err := ctx.Err(); err != nil {
+		return errors.Join(failures, err)
 	}
 	if failures != nil {
 		return fmt.Errorf("one or more items could not be reconciled")
@@ -306,7 +329,11 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 		return err
 	}
 	retired := unreferenced(state)
-	for _, id := range retired {
+	for index, id := range retired {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		stage("Detaching removed memberships", index, len(retired))
 		if members[id] {
 			detached, err := e.remote.membership(ctx, album.ID, id, false)
 			if err != nil {

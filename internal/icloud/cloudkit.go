@@ -63,13 +63,16 @@ func (c Client) cloudKit(ctx context.Context, token string) (Snapshot, error) {
 	}
 	query.Set("publicAccessAuthToken", r.Access.Token)
 	access := cloudAccess{Endpoint: "https://" + partition.Host + cloudDatabase + "/shared/", Zone: r.Zone}
+	c.progress("Reading CloudKit inventory", 0, 0)
 	records, err := c.cloudQuery(ctx, access, query)
 	if errors.Is(err, errQueryUnavailable) {
+		c.progress("Reading CloudKit change feed", 0, 0)
 		records, err = c.cloudChanges(ctx, access, query)
 	}
 	if err != nil {
 		return nil, err
 	}
+	c.progress("Matching CloudKit media", 0, 0)
 	return cloudInventory(records)
 }
 
