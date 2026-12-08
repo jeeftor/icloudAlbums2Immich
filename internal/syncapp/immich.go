@@ -150,7 +150,7 @@ func (c immich) writeAlbum(ctx context.Context, album remoteAlbum, name, descrip
 // updateAlbumBacklink edits only the dashboard URL line managed for this album.
 func updateAlbumBacklink(description, id, origin string) (string, string) {
 	const label = "Sync dashboard: "
-	suffix := "/#album-" + id
+	suffix := albumDashboardPath(id)
 	backlink := ""
 	if origin != "" {
 		backlink = origin + suffix

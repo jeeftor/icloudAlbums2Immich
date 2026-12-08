@@ -44,7 +44,7 @@ Copy your existing `config.yml` to `config/config.yml`, preserve the album IDs, 
 
 ### Use a published image
 
-To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.10.0` in `.env`, then pull and start it.
+To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.11.0` in `.env`, then pull and start it.
 
 ```sh
 docker compose up -d --no-build --pull always
@@ -120,6 +120,50 @@ Use the authenticated reverse proxy for these routes. Open **View JSON** in Conf
 
 A missing or blank URL in an update preserves the existing link. The mutation response returns the active ID, which changes when you replace the source.
 
+## Telegram notifications
+
+The bot sends a message when a sync changes the Immich album, encounters a failure, or recovers. An Apple rate limit sends one notice per cooldown with the next eligible retry time. Messages include saved counts and a dashboard link when `PUBLIC_ORIGIN` is configured. Previews, stopped runs, and routine no-change runs stay quiet.
+
+1. Create a dedicated bot with [BotFather](https://t.me/BotFather) using `/newbot`. Open a private chat with the new bot and send `/start`. [Telegram setup guide](https://core.telegram.org/bots/tutorial)
+2. Get the chat ID. Run this in a terminal and paste the bot token at the hidden prompt. It prints the ID of the newest private chat message. [Telegram `getUpdates`](https://core.telegram.org/bots/api#getupdates)
+
+   ```sh
+   python3 - <<'PY'
+   import getpass
+   import json
+   import urllib.error
+   import urllib.request
+
+   token = getpass.getpass("Bot token: ").strip()
+   try:
+       with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/getUpdates", timeout=15) as response:
+           updates = json.load(response).get("result", [])
+   except urllib.error.HTTPError as error:
+       raise SystemExit(f"Telegram returned HTTP {error.code}") from None
+   except (OSError, ValueError):
+       raise SystemExit("Could not read Telegram updates") from None
+
+   for update in reversed(updates):
+       chat = update.get("message", {}).get("chat", {})
+       if chat.get("type") == "private":
+           print(chat["id"])
+           break
+   else:
+       raise SystemExit("Send /start to your bot, then run this again.")
+   PY
+   ```
+
+3. Set both values in your deployment’s `.env` file. Keep this file private.
+
+   ```dotenv
+   TELEGRAM_BOT_TOKEN=replace-with-your-bot-token
+   TELEGRAM_CHAT_ID=123456789
+   ```
+
+4. The sample Compose file forwards both variables. If you maintain your own Compose file, add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to the service’s `environment` section. Recreate the service with `docker compose up -d --no-build --pull always icloud-albums`. The service needs outbound HTTPS access to `api.telegram.org`.
+
+Both values enable notifications at startup. Clear either value and recreate the container to disable them. Delivery errors appear in the container logs, and the sync result stays in **Logs**.
+
 ## MCP
 
 Connect your MCP client over Streamable HTTP at your dashboard URL followed by `/mcp`. The tools are `list_albums`, `get_sync_status`, `get_run_history`, and `preview_sync`. For a planned rename, `preview_sync` returns `AlbumRename` with the `From` and `To` names.
@@ -143,7 +187,7 @@ Export `IMMICH_API_KEY` before running the binary directly. Docker Compose loads
 
 ## Verification and release
 
-`make check` runs local fixture tests, which need no iCloud access. GitHub CI also runs both scratch images. The live workflow checks Apple inventory and sample downloads while a separate job syncs sample media against a disposable Immich v3.4.2 using the API key permissions documented above. The Immich job checks repeat sync, rename in place, media playback, and mirror detachment.
+`make check` runs local fixtures for sync and Telegram delivery without iCloud or Telegram credentials. GitHub CI also runs both scratch images. The live workflow checks Apple inventory and imports samples against a disposable Immich v3.4.2 using the API key permissions documented above. It checks repeat sync, rename in place, media playback, and mirror detachment.
 
 Set both unlisted test links as environment secrets in GitHub’s `live-acceptance` environment. Use `ICLOUD_CLASSIC_ALBUM_URL` for a classic link and `ICLOUD_CLOUDKIT_ALBUM_URL` for an upgraded link. Include a standalone movie in both albums, a still photo in the Classic album, and a Live Photo whose still and motion are available from the CloudKit album. Run **Live Apple album checks** manually from the Actions tab to test a branch.
 

@@ -16,6 +16,8 @@ services:
       ALBUM_PREFIX:
       MCP_TOKEN:
       MCP_ALLOW_UNAUTHENTICATED:
+      TELEGRAM_BOT_TOKEN:
+      TELEGRAM_CHAT_ID:
     volumes:
       - type: bind
         source: ./config

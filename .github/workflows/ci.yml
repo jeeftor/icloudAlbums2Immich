@@ -71,6 +71,8 @@ jobs:
           ICLOUD_SYNC_IMAGE: icloud-sync:smoke
           PROXY_NETWORK: icloud-sync-example-proxy
           MCP_ALLOW_UNAUTHENTICATED: 'true'
+          TELEGRAM_BOT_TOKEN: '123456:fixture_only'
+          TELEGRAM_CHAT_ID: '-1001234567890'
         run: |
           mkdir config
           sudo chown 65532:65532 config
@@ -83,6 +85,9 @@ jobs:
           docker compose -f compose.example.yml config --quiet
           docker compose -f compose.example.yml up -d --no-build --pull never
           container=$(docker compose -f compose.example.yml ps -q icloud-albums)
+          container_env=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container")
+          printf '%s\n' "$container_env" | grep -Fxq 'TELEGRAM_BOT_TOKEN=123456:fixture_only'
+          printf '%s\n' "$container_env" | grep -Fxq 'TELEGRAM_CHAT_ID=-1001234567890'
           ip=$(docker inspect --format '{{(index .NetworkSettings.Networks "icloud-sync-example-proxy").IPAddress}}' "$container")
           curl --retry 10 --retry-delay 1 --retry-connrefused --fail --silent "http://$ip:8080/" \
             --output "$RUNNER_TEMP/dashboard.html"

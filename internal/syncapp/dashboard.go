@@ -50,6 +50,14 @@ type inventoryView struct {
 	FromPreview bool
 }
 
+// albumDashboardPath points to an album card or the dashboard itself.
+func albumDashboardPath(id string) string {
+	if id == "" {
+		return "/"
+	}
+	return "/#album-" + id
+}
+
 type albumView struct {
 	ID         string         `json:"id"`
 	Name       string         `json:"name"`

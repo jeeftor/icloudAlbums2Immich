@@ -55,6 +55,7 @@ type Result struct {
 	Videos        int
 	LivePhotos    int
 	InventoryRead bool `json:",omitempty"`
+	Processed     int  `json:",omitempty"`
 	MissingMotion int
 	Uploaded      int
 	Reused        int
