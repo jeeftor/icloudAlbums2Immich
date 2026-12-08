@@ -32,6 +32,9 @@ func command(logger *slog.Logger) *cobra.Command {
 			if rename := r.AlbumRename; rename != nil {
 				logger.Info("planned Immich album rename", "album", r.AlbumID, "from", rename.From, "to", rename.To)
 			}
+			if backlink := r.AlbumBacklink; backlink != nil {
+				logger.Info("planned Immich album backlink", "album", r.AlbumID, "url", backlink.URL)
+			}
 			for _, warning := range r.Warnings {
 				logger.Warn(warning, "album", r.AlbumID)
 			}

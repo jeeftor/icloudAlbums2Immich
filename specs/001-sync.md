@@ -14,6 +14,7 @@
 
 - Persist source IDs, source fingerprints, Immich asset and album IDs, membership ownership, run history, and resumable progress in SQLite. Store a SHA-256 hash of each complete album snapshot with items ordered by source ID and short-lived URLs excluded.
 - Use the configured ID as the managed album identity. Name the album using the configured global prefix and album name, with one space between them. The prefix defaults to `[iCloud]`. An empty prefix uses the album name by itself. Prefix changes rename existing managed albums on their next sync, retaining their IDs and memberships. Put a source note and a stable marker in the description. Recover interrupted creation using the marker. An existing album with the same name alone does not establish identity. Source notes omit bearer-style album tokens.
+- When `PUBLIC_ORIGIN` or `public_origin` is set, add a copyable dashboard URL targeting the matching album card to managed Immich album descriptions. Update or remove that managed line on the next sync when the origin changes or is cleared. Preserve other description text and the ownership marker. Skip the update when the description already matches.
 - Read current Immich membership on every run, including unchanged snapshots. Repair missing memberships and leave existing asset tags intact.
 - Persist a separate hash of the sorted Immich membership IDs. Compare source entries to Immich through the saved source-to-asset mapping. Neither hash authorizes a removal.
 - When both hashes match the previous observation, skip reconciliation only if the saved mappings cover the complete source, the mapped assets are still members, and no pending updates or removals exist.
@@ -30,6 +31,7 @@
 - Reconciliation tests cover interruption and retry, duplicate reuse and incompatibility, membership repair with unchanged hashes, preview, both removal modes, shared references, and replacement ordering.
 - Verify that unchanged renditions, shared renditions, and membership repairs avoid media downloads. Verify that a changed source cannot detach memberships inherited from another album.
 - Verify that changing or clearing the prefix renames the same Immich album without uploading media again.
+- Verify backlink creation, updating an existing album with unchanged media, changes to the origin, removal when it is cleared, and preservation of user notes and the ownership marker. Preview reports backlink changes without writing to Immich.
 - Verify that Preview reports the current and proposed names of an existing managed album when it would be renamed, including when there are no media changes. Preview leaves its name and saved sync state intact.
 - Controlled live albums establish the actual resources visible through both public link formats.
 

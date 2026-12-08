@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,7 +35,7 @@ func TestLiveImmich(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 			defer cancel()
-			cfg := Config{ImmichURL: server, APIKey: key, DataDir: t.TempDir(), Albums: []Album{{ID: a.ID, Name: "Acceptance " + a.ID, URL: link, Mode: "mirror"}}}
+			cfg := Config{ImmichURL: server, APIKey: key, DataDir: t.TempDir(), PublicOrigin: "https://sync.example.org", Albums: []Album{{ID: a.ID, Name: "Acceptance " + a.ID, URL: link, Mode: "mirror"}}}
 			e := NewEngine(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 			var version struct{ Major, Minor, Patch int }
 			if err := e.remote.json(ctx, http.MethodGet, "/server/version", nil, &version); err != nil || version.Major != 3 || version.Minor != 4 || version.Patch != 2 {
@@ -99,7 +100,8 @@ func TestLiveImmich(t *testing.T) {
 			renamed := run()
 			albumAfterRename, err := e.remote.findAlbum(ctx, state.RemoteID, "icloudAlbums2Immich:"+a.ID)
 			if err != nil || albumAfterRename.ID != state.RemoteID || albumAfterRename.AlbumName != "[iCloud] "+e.cfg.Albums[0].Name ||
-				renamed.Uploaded != 0 || renamed.Attached != 0 || renamed.Detached != 0 {
+				renamed.Uploaded != 0 || renamed.Attached != 0 || renamed.Detached != 0 ||
+				!strings.Contains(albumAfterRename.Description, "Sync dashboard: https://sync.example.org/#album-"+a.ID) {
 				t.Fatalf("expected an in-place rename with no media changes: %v", err)
 			}
 			playbackTargets := os.Getenv("TEST_IMMICH_PLAYBACK_TARGETS")
