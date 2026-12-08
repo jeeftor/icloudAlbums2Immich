@@ -4,6 +4,7 @@
 - Show the latest available iCloud inventory counts separately from the last sync outcome. Label counts with the completion time of the preview or sync that read them. A failed or stopped read without counts does not represent an empty album. A verified empty inventory shows zero counts.
 - Serve the dashboard favicon from the same origin as an embedded PNG.
 - Use a shared, responsive theme for Dashboard and Configuration, with light and dark modes, visible keyboard focus, and clear per-album status. Keep Add album above the configured album list, with expandable editing for existing albums.
+- Apply the same light and dark palette to Dashboard, Configuration, and Logs. Group inventory and action controls on each album card, and display run history as a readable timeline with text labels for outcomes.
 - Show the running build version in the footer of both pages. Match the value reported by the CLI.
 - Preview reads the current source and destination and displays planned media changes and the current and proposed names for an existing album that would be renamed. It does not upload, create or rename albums, change memberships, persist results, or advance the removal counter.
 - Label this action Preview sync and show an immediate pending state while the browser waits for the result. Disable duplicate run actions during a preview and bring the result into view when it finishes. Plain form submission remains available with scripts disabled.
@@ -30,6 +31,7 @@
 - Verify that the dashboard advertises its favicon and that the icon request returns a valid PNG.
 - Verify configuration CRUD in the dashboard and the API, stale revision rejection, authentication boundaries, and configuration changes picked up by subsequent runs.
 - Verify the gallery and saved-link controls for both supported iCloud link formats. Check that REST and MCP responses omit them. Verify both browser pages at desktop and phone widths.
+- Verify Dashboard, Configuration, and Logs on phone and desktop in light and dark mode. Verify that labels, progress, setup forms, collapsible sections, and actions remain readable and accessible.
 - Verify the build version on both pages matches the CLI, and verify the source and editability labels for environment, file, and default settings.
 - Verify that the dashboard destination name reflects the default, edited, and cleared prefix, and that both link formats are labeled on both pages.
 - Verify that the Immich link uses the browser-facing base URL and the saved destination ID. Verify that a missing base URL or destination ID hides the link.
