@@ -117,11 +117,15 @@
 <div class="activity notice notice-info" data-activity {{if .}}data-started="{{.Started.UnixMilli}}" data-preview="{{.Preview}}"{{else}}hidden{{end}}>
   <div>
     <p class="pending" data-stage role="status">{{if .}}{{if .Stopping}}Stopping sync…{{else}}{{.Stage}}{{end}}{{end}}</p>
-    <p class="activity-details"><span data-work>{{if .}}{{if and .Album (not .Scope)}}{{.Album}} · {{end}}{{if .Total}}{{.Done}} of {{.Total}} items · {{end}}{{end}}</span><span data-elapsed></span></p>
+    <p class="activity-details"><span data-work>{{if .}}{{if and .Album (not .Scope)}}{{.Album}} · {{end}}{{if .Total}}{{if .Percent}}{{.Done}} of {{end}}{{.Total}} items · {{end}}{{end}}</span><span data-elapsed></span></p>
   </div>
   <form method="post" action="/stop" {{if or (not .) .Preview}}hidden{{end}}>
     <input type="hidden" name="run_id" value="{{if .}}{{.ID}}{{end}}">
     <button class="danger" {{if and . .Stopping}}disabled{{end}}>Stop sync</button>
   </form>
+  <div class="activity-progress" data-progress {{if not (and . .Percent)}}hidden{{end}}>
+    <progress aria-label="Current stage progress" max="100" value="{{if .}}{{with .Percent}}{{.}}{{else}}0{{end}}{{else}}0{{end}}"></progress>
+    <span data-percent aria-hidden="true">{{if .}}{{with .Percent}}{{.}}%{{end}}{{end}}</span>
+  </div>
 </div>
 {{end}}

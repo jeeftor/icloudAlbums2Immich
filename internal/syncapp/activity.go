@@ -11,10 +11,11 @@ import (
 var errSyncStopped = errors.New("sync stopped by user")
 
 type runUpdate struct {
-	Album string `json:"album"`
-	Stage string `json:"stage"`
-	Done  int    `json:"done"`
-	Total int    `json:"total"`
+	Album   string `json:"album"`
+	Stage   string `json:"stage"`
+	Done    int    `json:"done"`
+	Total   int    `json:"total"`
+	Percent *int   `json:"percent,omitempty"`
 }
 
 type runActivity struct {
@@ -61,6 +62,13 @@ func (d *dashboard) finishActivity(run *runActivity) {
 // runActivity executes the active run with a reporter shared by both browser actions.
 func (d *dashboard) runActivity(ctx context.Context, run *runActivity) ([]Result, error) {
 	return d.engine.run(ctx, run.Scope, run.Preview, func(update runUpdate) {
+		switch update.Stage {
+		case "Syncing media", "Resolving iCloud media links", "Detaching removed memberships":
+			if update.Total > 0 {
+				percent := 100 * min(max(0, update.Done), update.Total) / update.Total
+				update.Percent = &percent
+			}
+		}
 		d.mu.Lock()
 		run.runUpdate = update
 		d.mu.Unlock()

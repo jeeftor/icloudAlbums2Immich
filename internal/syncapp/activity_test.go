@@ -67,8 +67,13 @@ func TestStopSync(t *testing.T) {
 	status := configRequest(handler, http.MethodGet, "/api/run", "", "", "")
 	var active runActivity
 	if err := json.Unmarshal(status.Body.Bytes(), &active); err != nil || active.Scope != "test" ||
-		active.Stage != "Syncing media" || active.Done != 1 || active.Total != 2 || active.Preview {
+		active.Stage != "Syncing media" || active.Done != 1 || active.Total != 2 || active.Preview || active.Percent == nil || *active.Percent != 50 {
 		t.Fatalf("unexpected live progress: %+v, %v", active, err)
+	}
+	page := configRequest(handler, http.MethodGet, "/", "", "", "")
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `<progress aria-label="Current stage progress" max="100" value="50">`) ||
+		!strings.Contains(page.Body.String(), "1 of 2 items") {
+		t.Fatalf("dashboard did not render the active progress: %d", page.Code)
 	}
 	stop := url.Values{"run_id": {active.ID}}
 	if w := post("/stop", "https://another.example.org", stop); w.Code != http.StatusForbidden {
