@@ -65,17 +65,17 @@
           {{else if .Latest.Warnings}}<span class="status status-warn">Sync warning</span>
           {{else}}<span class="status status-ok">Synced</span>{{end}}
         </div>
-        <p class="album-meta">{{.SourceKind}} iCloud · {{if eq .Mode "mirror"}}Mirror mode{{else}}Keep mode{{end}}{{if .Latest}} · Last sync {{when .Latest.Finished}}{{end}}</p>
+        <p class="album-meta">{{.SourceKind}} iCloud · {{if eq .Mode "mirror"}}Mirror mode{{else}}Keep mode{{end}}{{if .Latest}} · Last sync <span class="stamp">{{when .Latest.Finished}}</span>{{end}}</p>
         <p class="album-target"><span>Immich album</span> <strong>{{.TargetName}}</strong></p>
-        {{with .RetryAt}}<p class="notice notice-warn">Apple is limiting requests. Next eligible retry <strong>{{when .}}</strong></p>{{end}}
         {{with .Inventory}}
-        <p class="album-meta">iCloud inventory · {{if .FromPreview}}Previewed{{else}}From sync ending{{end}} {{when .Finished}}</p>
+        <p class="album-meta">iCloud inventory · {{if .FromPreview}}Previewed{{else}}From sync ending{{end}} <span class="stamp">{{when .Finished}}</span></p>
         <dl class="metrics">
           <div><dd>{{.Photos}}</dd><dt>Photos</dt></div>
           <div><dd>{{.Videos}}</dd><dt>Videos</dt></div>
           <div><dd>{{.LivePhotos}}</dd><dt>Live Photos</dt></div>
         </dl>
         {{else}}{{if .Latest}}<p class="album-meta">iCloud inventory unavailable</p>{{end}}{{end}}
+        {{with .RetryAt}}<p class="notice notice-warn">Apple is limiting requests. Next eligible retry <strong class="stamp">{{when .}}</strong></p>{{end}}
         {{with .Latest}}
         {{if .Error}}<p class="notice notice-error">Last sync error · {{.Error}}</p>{{end}}
         {{range .Warnings}}<p class="notice notice-warn">{{.}}</p>{{end}}
