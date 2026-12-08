@@ -127,7 +127,7 @@ func (d *dashboard) recordRunOutcome(ctx context.Context, result Result) {
 	store, err := openState(record, d.engine.cfg.DataDir, false)
 	if err == nil {
 		defer store.close()
-		err = store.record(record, result)
+		err = d.engine.recordResult(record, store, result.AlbumID, result)
 	}
 	if err != nil {
 		d.engine.log.Error("record sync outcome", "error", err)

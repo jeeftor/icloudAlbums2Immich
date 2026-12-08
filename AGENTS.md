@@ -7,6 +7,7 @@ Every pull request identifies the affected spec or states that the existing requ
 - [Sync](specs/001-sync.md)
 - [Dashboard](specs/002-dashboard.md)
 - [Configuration and release](specs/003-configuration-and-release.md)
+- [Notifications](specs/004-notifications.md)
 
 ## Feature releases
 

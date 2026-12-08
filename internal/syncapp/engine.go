@@ -27,13 +27,14 @@ var errLinksNeeded = errors.New("signed iCloud media links are required")
 
 // Engine coordinates one-way reconciliation and owns the in-process worker slot.
 type Engine struct {
-	cfg    Config
-	live   *configStore
-	log    *slog.Logger
-	apple  *http.Client
-	source albumSource
-	remote immich
-	mu     sync.Mutex
+	cfg      Config
+	live     *configStore
+	log      *slog.Logger
+	apple    *http.Client
+	source   albumSource
+	remote   immich
+	telegram *telegramNotifier
+	mu       sync.Mutex
 }
 
 // configuration reads the effective configuration at the start of an operation.
@@ -59,7 +60,7 @@ func NewEngine(cfg Config, logger *slog.Logger) *Engine {
 	if !strings.HasSuffix(base, "/api") {
 		base += "/api"
 	}
-	return &Engine{cfg: cfg, log: logger, apple: apple, source: icloud.Client{HTTP: &appleMetadata}, remote: immich{http: server, base: base, key: cfg.APIKey}}
+	return &Engine{cfg: cfg, log: logger, apple: apple, source: icloud.Client{HTTP: &appleMetadata}, remote: immich{http: server, base: base, key: cfg.APIKey}, telegram: newTelegramNotifier(cfg)}
 }
 
 // Run selects an album or all albums and processes them in the worker slot.
@@ -125,7 +126,7 @@ func (e *Engine) run(ctx context.Context, albumID string, preview bool, report f
 		results = append(results, r)
 		if !preview && !skipped {
 			recordContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			err := store.record(recordContext, r)
+			err := e.recordResult(recordContext, store, a.Name, r)
 			cancel()
 			if err != nil {
 				failures = errors.Join(failures, err)
@@ -308,6 +309,7 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 	}
 	if unchanged {
 		r.Reused = len(items)
+		r.Processed = len(items)
 		return nil
 	}
 	state.RemoteID = album.ID
@@ -386,7 +388,6 @@ func (e *Engine) reconcileMedia(ctx context.Context, store stateStore, a Album, 
 		}
 	}
 	var failed bool
-	var done int
 	process := func(item icloud.Item) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -399,8 +400,8 @@ func (e *Engine) reconcileMedia(ctx context.Context, store stateStore, a Album, 
 			failed = true
 			r.Warnings = append(r.Warnings, err.Error())
 		}
-		done++
-		stage("Syncing media", done, len(items))
+		r.Processed++
+		stage("Syncing media", r.Processed, len(items))
 		return nil
 	}
 	var batch icloud.Snapshot
@@ -409,9 +410,9 @@ func (e *Engine) reconcileMedia(ctx context.Context, store stateStore, a Album, 
 		if len(batch) == 0 {
 			return nil
 		}
-		stage("Resolving iCloud media links", done, len(items))
+		stage("Resolving iCloud media links", r.Processed, len(items))
 		if err := resolve(ctx, batch); err != nil {
-			return fmt.Errorf("resolve iCloud media links after %d of %d items: %w", done, len(items), err)
+			return fmt.Errorf("resolve iCloud media links after %d of %d items: %w", r.Processed, len(items), err)
 		}
 		for _, item := range batch {
 			if err := process(item); err != nil {

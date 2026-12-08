@@ -39,6 +39,8 @@ type Config struct {
 	APIKey                  string        `mapstructure:"-"`
 	MCPToken                string        `mapstructure:"-"`
 	MCPAllowUnauthenticated bool          `mapstructure:"-"`
+	TelegramBotToken        string        `mapstructure:"-" json:"-" yaml:"-"`
+	TelegramChatID          string        `mapstructure:"-" json:"-" yaml:"-"`
 	DataDir                 string        `mapstructure:"data_dir"`
 	Port                    int           `mapstructure:"port"`
 	PublicOrigin            string        `mapstructure:"public_origin"`
@@ -92,6 +94,8 @@ func decodeConfig(raw []byte) (Config, error) {
 	}
 	cfg.APIKey = os.Getenv("IMMICH_API_KEY")
 	cfg.MCPToken = os.Getenv("MCP_TOKEN")
+	cfg.TelegramBotToken = strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN"))
+	cfg.TelegramChatID = strings.TrimSpace(os.Getenv("TELEGRAM_CHAT_ID"))
 	if value, ok := os.LookupEnv("ALBUM_PREFIX"); ok {
 		cfg.AlbumPrefix = &value
 	}
