@@ -32,14 +32,20 @@ function showActivity(run) {
   if (stage.textContent !== label) stage.textContent = label;
   const details = [];
   if (run.album && !run.scope) details.push(run.album);
+  const hasProgress = Number.isInteger(run.percent);
   if (run.total) {
     const total = run.total.toLocaleString();
-    const hasProgress = ['Syncing media', 'Resolving iCloud media links', 'Detaching removed memberships'].includes(run.stage);
-    details.push(run.done || hasProgress
+    details.push(hasProgress
       ? run.done.toLocaleString() + ' of ' + total + ' items'
       : total + ' items');
   }
   panel.querySelector('[data-work]').textContent = details.length ? details.join(' · ') + ' · ' : '';
+  const progress = panel.querySelector('[data-progress]');
+  progress.hidden = !hasProgress;
+  if (hasProgress) {
+    progress.querySelector('progress').value = run.percent;
+    progress.querySelector('[data-percent]').textContent = run.percent + '%';
+  }
   const stop = panel.querySelector('form');
   stop.hidden = run.preview || !run.id;
   stop.elements.run_id.value = run.id || '';

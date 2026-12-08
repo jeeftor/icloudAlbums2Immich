@@ -44,7 +44,7 @@ Copy your existing `config.yml` to `config/config.yml`, preserve the album IDs, 
 
 ### Use a published image
 
-To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.9.0` in `.env`, then pull and start it.
+To deploy the published image with the configuration editor, set `ICLOUD_SYNC_IMAGE=ghcr.io/jeeftor/icloudalbums2immich:v1.10.0` in `.env`, then pull and start it.
 
 ```sh
 docker compose up -d --no-build --pull always
@@ -62,7 +62,7 @@ Set **Immich web URL** in Configuration to the address you use in a browser. Onc
 
 With **Dashboard origin** (`PUBLIC_ORIGIN` or `public_origin`) set, the next sync adds a copyable URL to the Immich album description. It opens the matching card in the sync dashboard. Immich displays descriptions as plain text. The app updates its own backlink line and preserves your other notes.
 
-The dashboard shows the active stage and elapsed time. A single-album run reports progress inside its card, and a batch shows the current album above the list. **Stop sync** cancels the active run and keeps completed work. Open **Logs** to review finished and stopped runs, counts, and errors.
+The dashboard shows the active stage and elapsed time, plus a progress bar, percentage, and item counts for stages that measure completed items. A single-album run reports progress inside its card, and a batch shows the current album above the list. **Stop sync** cancels the active run and keeps completed work. Open **Logs** to review finished and stopped runs, counts, and errors.
 
 Classic previews compare the inventory without fetching temporary download links. Sync requests links in paced batches for media it still needs to download and saves progress as each item finishes. On HTTP 429 or 509, the album card shows the next eligible retry time. Manual and scheduled runs honor the saved cooldown, and the next eligible sync reuses completed work.
 
