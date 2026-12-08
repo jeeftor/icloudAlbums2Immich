@@ -41,6 +41,11 @@ type AlbumRename struct {
 	To   string
 }
 
+// AlbumBacklink is a planned description change. An empty URL removes the managed line.
+type AlbumBacklink struct {
+	URL string
+}
+
 // Result describes an actual run or an in-memory preview.
 type Result struct {
 	AlbumID       string
@@ -56,9 +61,10 @@ type Result struct {
 	Attached      int
 	Detached      int
 	Planned       int
-	AlbumRename   *AlbumRename `json:",omitempty"`
-	Stopped       bool         `json:",omitempty"`
-	RetryAt       *time.Time   `json:",omitempty"`
+	AlbumRename   *AlbumRename   `json:",omitempty"`
+	AlbumBacklink *AlbumBacklink `json:",omitempty"`
+	Stopped       bool           `json:",omitempty"`
+	RetryAt       *time.Time     `json:",omitempty"`
 	Error         string
 	Warnings      []string
 }

@@ -125,18 +125,58 @@ func (c immich) findAlbum(ctx context.Context, saved, marker string) (remoteAlbu
 	return found, nil
 }
 
-// writeAlbum creates or renames the managed album.
-func (c immich) writeAlbum(ctx context.Context, id, name, description string) (remoteAlbum, error) {
+// writeAlbum creates the managed album or patches only its changed fields.
+func (c immich) writeAlbum(ctx context.Context, album remoteAlbum, name, description string) (remoteAlbum, error) {
 	method, endpoint := http.MethodPost, "/albums"
+	id := album.ID
 	if id != "" {
 		method, endpoint = http.MethodPatch, endpoint+"/"+url.PathEscape(id)
 	}
+	fields := make(map[string]string)
+	if id == "" || album.AlbumName != name {
+		fields["albumName"] = name
+	}
+	if id == "" || album.Description != description {
+		fields["description"] = description
+	}
 	var result remoteAlbum
-	err := c.json(ctx, method, endpoint, map[string]string{"albumName": name, "description": description}, &result)
+	err := c.json(ctx, method, endpoint, fields, &result)
 	if err == nil && (result.ID == "" || (id != "" && id != result.ID)) {
 		err = errors.New("Immich returned an invalid album ID")
 	}
 	return result, err
+}
+
+// updateAlbumBacklink edits only the dashboard URL line managed for this album.
+func updateAlbumBacklink(description, id, origin string) (string, string) {
+	const label = "Sync dashboard: "
+	suffix := "/#album-" + id
+	backlink := ""
+	if origin != "" {
+		backlink = origin + suffix
+	}
+	lines := strings.Split(description, "\n")
+	for i, line := range lines {
+		text := strings.TrimSuffix(line, "\r")
+		urlText, hasLabel := strings.CutPrefix(text, label)
+		oldOrigin, hasFragment := strings.CutSuffix(urlText, suffix)
+		if !hasLabel || !hasFragment || !validHTTPURL(oldOrigin, true) {
+			continue
+		}
+		if backlink == "" {
+			lines = append(lines[:i], lines[i+1:]...)
+		} else if urlText != backlink {
+			lines[i] = label + backlink + line[len(text):]
+		}
+		return strings.Join(lines, "\n"), backlink
+	}
+	if backlink == "" {
+		return description, backlink
+	}
+	if description != "" && !strings.HasSuffix(description, "\n") {
+		description += "\n"
+	}
+	return description + label + backlink, backlink
 }
 
 // members reads all pages of an Immich v3 album's membership.

@@ -186,6 +186,46 @@ func runOK(t *testing.T, e *Engine, preview bool) Result {
 	return got[0]
 }
 
+// TestImmichBacklink covers new and existing albums without replacing notes or assets.
+func TestImmichBacklink(t *testing.T) {
+	e, source, remote := newFixture(t, "keep")
+	source.items = icloud.Snapshot{photo("one", "one.jpg")}
+	e.cfg.PublicOrigin = "https://sync.example.org"
+	const firstLink = "https://sync.example.org/#album-test"
+	const firstLine = "Sync dashboard: " + firstLink
+	if result := runOK(t, e, false); result.Attached != 1 || !strings.Contains(remote.album.Description, firstLine) {
+		t.Fatalf("initial sync did not create the backlink: %+v, %q", result, remote.album.Description)
+	}
+	legacy := "My notes.\nSync dashboard: see the guide.\n\n" + strings.TrimSuffix(remote.album.Description, "\n"+firstLine)
+	remote.album.Description, remote.events = legacy, nil
+	if preview := runOK(t, e, true); preview.AlbumBacklink == nil || preview.AlbumBacklink.URL != firstLink || len(remote.events) != 0 {
+		t.Fatalf("preview did not report the read-only backlink plan: %+v, %v", preview, remote.events)
+	}
+	if result := runOK(t, e, false); result.Uploaded != 0 || result.Reused != 1 ||
+		remote.album.Description != legacy+"\n"+firstLine || !slices.Equal(remote.events, []string{"album"}) {
+		t.Fatalf("sync did not patch only the existing album: %+v, %q, %v", result, remote.album.Description, remote.events)
+	}
+	remote.events = nil
+	runOK(t, e, false)
+	if len(remote.events) != 0 {
+		t.Fatalf("unchanged backlink caused another write: %v", remote.events)
+	}
+	e.cfg.PublicOrigin = "https://new-sync.example.org"
+	runOK(t, e, false)
+	if remote.album.Description != legacy+"\nSync dashboard: https://new-sync.example.org/#album-test" {
+		t.Fatalf("changing the origin did not replace the managed line: %q", remote.album.Description)
+	}
+	e.cfg.PublicOrigin = ""
+	e.cfg.Albums[0].Name = "New name"
+	if preview := runOK(t, e, true); preview.AlbumBacklink == nil || preview.AlbumBacklink.URL != "" {
+		t.Fatalf("preview did not report removing the backlink: %+v", preview)
+	}
+	if result := runOK(t, e, false); result.Uploaded != 0 || remote.album.ID != "album" ||
+		remote.album.AlbumName != "[iCloud] New name" || remote.album.Description != legacy || len(remote.members) != 1 {
+		t.Fatalf("clearing the link or renaming changed unrelated fields: %+v, %+v", result, remote.album)
+	}
+}
+
 // TestReconciliation verifies update order, retained assets, and membership repair.
 func TestReconciliation(t *testing.T) {
 	for _, mode := range []string{"keep", "mirror"} {

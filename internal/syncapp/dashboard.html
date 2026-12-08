@@ -44,6 +44,7 @@
       {{else}}
       <p><strong>{{.AlbumID}}</strong> <span class="muted">{{.Planned}} to upload or attach · {{.Detached}} to detach</span></p>
       {{with .AlbumRename}}<p>Rename Immich album from {{.From}} to {{.To}}</p>{{end}}
+      {{with .AlbumBacklink}}<p>{{if .URL}}Set Immich backlink to {{.URL}}{{else}}Remove the sync dashboard backlink from Immich{{end}}</p>{{end}}
       {{end}}
       {{range .Warnings}}<p class="notice notice-warn">{{.}}</p>{{end}}
     </div>
@@ -54,7 +55,7 @@
     <div class="section-heading"><h2 id="albums-heading">Albums</h2><a class="text-link" href="/config#add-album">Manage albums</a></div>
     <div class="album-grid">
       {{range .Albums}}
-      <article class="panel album-card" data-album="{{.ID}}">
+      <article class="panel album-card" id="album-{{.ID}}" data-album="{{.ID}}">
         <div class="card-heading">
           <h3>{{.Name}}</h3>
           {{if .RetryAt}}<span class="status status-warn">iCloud paused</span>

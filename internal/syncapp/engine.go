@@ -114,7 +114,7 @@ func (e *Engine) run(ctx context.Context, albumID string, preview bool, report f
 			return results, errors.Join(failures, err)
 		}
 		r := Result{AlbumID: a.ID, Started: time.Now().UTC()}
-		skipped, err := e.reconcileWithCooldown(ctx, store, a, cfg.config.albumPrefix(), preview, &r, report)
+		skipped, err := e.reconcileWithCooldown(ctx, store, a, cfg.config, preview, &r, report)
 		if errors.Is(context.Cause(ctx), errSyncStopped) {
 			r.Stopped = true
 		} else if err != nil {
@@ -136,7 +136,7 @@ func (e *Engine) run(ctx context.Context, albumID string, preview bool, report f
 }
 
 // reconcileWithCooldown applies the same Apple deadline to all run entry points.
-func (e *Engine) reconcileWithCooldown(ctx context.Context, store stateStore, a Album, prefix string, preview bool, r *Result, report func(runUpdate)) (bool, error) {
+func (e *Engine) reconcileWithCooldown(ctx context.Context, store stateStore, a Album, config Config, preview bool, r *Result, report func(runUpdate)) (bool, error) {
 	path := e.cooldownPath(a.URL)
 	cooldown, err := readCooldown(path)
 	if err != nil {
@@ -146,7 +146,7 @@ func (e *Engine) reconcileWithCooldown(ctx context.Context, store stateStore, a 
 		r.RetryAt = &cooldown.Until
 		return true, fmt.Errorf("iCloud requests paused until %s", cooldown.Until.UTC().Format(time.RFC3339))
 	}
-	err = e.reconcile(ctx, store, a, prefix, preview, r, report)
+	err = e.reconcile(ctx, store, a, config, preview, r, report)
 	var limited *icloud.ThrottleError
 	if errors.As(err, &limited) {
 		until, saveErr := recordThrottle(path, limited)
@@ -213,7 +213,7 @@ func membershipHash(members map[string]bool) string {
 }
 
 // reconcile checkpoints a validated public inventory before repairing memberships.
-func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefix string, preview bool, r *Result, report func(runUpdate)) error {
+func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, config Config, preview bool, r *Result, report func(runUpdate)) error {
 	stage := func(label string, done, total int) {
 		report(runUpdate{Album: a.Name, Stage: label, Done: done, Total: total})
 	}
@@ -265,8 +265,7 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 	}
 	format, _, _ := icloud.ParseLink(a.URL)
 	marker := "icloudAlbums2Immich:" + a.ID
-	description := "Synced from an iCloud Shared Album (" + format + ").\n" + marker
-	name := a.immichName(prefix)
+	name := a.immichName(config.albumPrefix())
 	stage("Checking Immich album", 0, len(items))
 	album, err := e.remote.findAlbum(ctx, state.RemoteID, marker)
 	if err != nil {
@@ -283,25 +282,33 @@ func (e *Engine) reconcile(ctx context.Context, store stateStore, a Album, prefi
 	state.MembershipHash = membershipHash(members)
 	stage("Comparing iCloud and Immich", 0, len(items))
 	rename := album.ID != "" && album.AlbumName != name
+	description, backlink := updateAlbumBacklink(album.Description, a.ID, config.PublicOrigin)
 	if preview {
 		if rename {
 			r.AlbumRename = &AlbumRename{From: album.AlbumName, To: name}
+		}
+		if description != album.Description {
+			r.AlbumBacklink = &AlbumBacklink{URL: backlink}
 		}
 		observeMembership(&state, a.Mode, present)
 		previewChanges(items, state, members, r)
 		return nil
 	}
-	if previousHash == state.Hash && previousMembership == state.MembershipHash &&
+	unchanged := previousHash == state.Hash && previousMembership == state.MembershipHash &&
 		previousMode == a.Mode && previousAlbum == album.ID && album.ID != "" && !rename &&
-		fullyReconciled(items, state, members) {
-		r.Reused = len(items)
-		return nil
+		fullyReconciled(items, state, members)
+	if album.ID == "" {
+		description, _ = updateAlbumBacklink("Synced from an iCloud Shared Album ("+format+").\n"+marker, a.ID, config.PublicOrigin)
 	}
-	if album.ID == "" || rename {
-		album, err = e.remote.writeAlbum(ctx, album.ID, name, description)
+	if album.ID == "" || rename || description != album.Description {
+		album, err = e.remote.writeAlbum(ctx, album, name, description)
 		if err != nil {
 			return fmt.Errorf("write managed Immich album: %w", err)
 		}
+	}
+	if unchanged {
+		r.Reused = len(items)
+		return nil
 	}
 	state.RemoteID = album.ID
 	if err := store.save(ctx, a.ID, state); err != nil {
